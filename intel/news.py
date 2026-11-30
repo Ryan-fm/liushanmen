@@ -181,7 +181,7 @@ class NewsDiscovery:
         self._pending = {}
         self._lock = Lock()
 
-    def inspect(self, intent, draft, subject, *, scope=None, market=False, on_progress=None):
+    def inspect(self, intent, draft, subject, *, scope=None, market=False, on_progress=None, entities=None):
         label, search_term, direct = subject
         lang = draft.get("locale", "zh-CN")
         hours = GOLD_DAYS * 24 if market else draft["hours"] if TIME_WINDOW.search(intent) else 168
@@ -229,7 +229,7 @@ class NewsDiscovery:
         if on_progress is not None:
             on_progress("summarizing", {})
 
-        aliases = list(aliases_for(label))
+        aliases = entities or list(aliases_for(label))
         explicit_minimum = bool(re.search(r"至少\s*\d+\s*条|\bat least\s+\d+", intent, re.I) and MINIMUM.search(intent))
         title_suffix = copy(lang, " 新闻跟踪", " News Monitoring")
         topic_suffix = copy(lang, " 新闻", " News")

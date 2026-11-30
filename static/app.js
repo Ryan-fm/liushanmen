@@ -256,23 +256,27 @@ function renderOverview() {
 
 function renderHome(tasks) {
   const recent = tasks.slice(0, 3);
-  const accent = t("追踪");
   page.innerHTML = `<div class="home-workspace">
-    <div class="home-backdrop" aria-hidden="true">
-      <div class="radar-floor"><div class="radar-plane"></div></div>
-      <div class="orbital-scene">
-        <div class="orbital-volume">
-          <i class="orbital-ring ring-horizontal"></i><i class="orbital-ring ring-vertical"></i><i class="orbital-ring ring-diagonal"></i>
-          <div class="signal-cube"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="home-frame home-stage">
+      <section class="home-hero home-content" aria-labelledby="home-title">
+        <canvas class="signal-sculpture" width="940" height="250" aria-hidden="true"></canvas>
+        <div class="home-intro">
+          <h1 id="home-title">${t("你想追踪什么？")}</h1>
+          <p>${t("输入关注的话题，让 Agent 查找新闻、核对来源并持续监测。")}</p>
         </div>
-      </div>
+        ${composerForm(state.homeDraft)}
+      </section>
+      <section class="market-topics" aria-labelledby="market-heading">
+        <div class="row spread"><div><h2 id="market-heading" tabindex="-1">${t("预测市场")}</h2>
+          <p class="meta" data-market-stamp>Polymarket · ${t("每日话题")}</p></div>
+          <div class="market-switch" aria-label="${t("话题排序")}">
+            <button type="button" data-market-sort="popular" aria-pressed="true">${t("24 小时热门")}</button>
+            <button type="button" data-market-sort="newest" aria-pressed="false">${t("最新上线")}</button>
+          </div></div>
+        <div class="market-list" aria-live="polite"></div>
+      </section>
     </div>
-    <div class="home-content">
-      <div class="home-intro">
-        <h1>${t("你想追踪什么？").replace(accent, `<span>${accent}</span>`)}</h1>
-        <p>${t("说说你关心的事。六扇门会查找新闻、展示来源，或帮你起草监测方案。")}</p>
-      </div>
-      ${composerForm(state.homeDraft)}
+    <div class="home-frame home-context">
       ${composerSuggestions(state.homeDraft)}
       ${recent.length ? `<section class="home-recent" aria-label="${t("最近任务")}">
         <h2>${t("最近任务")}</h2><ul>${recent.map(task => `<li><a href="${hrefFor(task.id)}">
@@ -281,16 +285,91 @@ function renderHome(tasks) {
       </section>` : ""}
     </div>
   </div>`;
+  drawSignal(page.querySelector(".signal-sculpture"));
+  mountMarketTopics(page.querySelector(".market-topics"));
+}
+
+// Project a twisted ribbon into the canvas once. CSS handles the slow movement.
+function drawSignal(canvas) {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const {width, height} = canvas;
+  const tau = Math.PI * 2;
+  const ink = ctx.createLinearGradient(0, 0, width, 0);
+  ink.addColorStop(0, "rgba(139,255,237,.12)");
+  ink.addColorStop(.22, "rgba(139,240,255,.68)");
+  ink.addColorStop(.55, "rgba(163,209,215,.78)");
+  ink.addColorStop(.79, "rgba(241,204,146,.78)");
+  ink.addColorStop(1, "rgba(226,197,150,.14)");
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 1.35;
+  for (let thread = 0; thread < 76; thread++) {
+    const phase = thread / 76 * tau;
+    ctx.beginPath();
+    for (let step = 0; step <= 300; step++) {
+      const u = step / 300;
+      const angle = u * tau * 1.15 + phase;
+      const radius = Math.sin(Math.PI * u) ** 0.72;
+      const depth = Math.cos(angle) * radius;
+      const x = width * (.04 + .92 * u) + 37 * depth;
+      const y = height * (.52 + .15 * Math.sin(u * tau * 1.4) + .32 * radius * Math.sin(angle))
+        + depth * 29 * Math.sin(u * tau * 1.8);
+      if (step === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+}
+
+function mountMarketTopics(panel) {
+  let group = "popular";
+  let feed;
+  const list = panel.querySelector(".market-list");
+  function paint() {
+    const stampText = feed?.updated_at ? t("更新于 {time}", {time: stamp(feed.updated_at)}) : t("每日话题");
+    panel.querySelector("[data-market-stamp]").textContent = "Polymarket · " + stampText +
+      (feed?.failed_at ? " · " + t("更新延迟") : "");
+    const topics = feed?.[group] || [];
+    const volume = new Intl.NumberFormat(language(), {style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 1});
+    const peak = Math.max(1, ...topics.map(item => item.volume));
+    list.innerHTML = topics.length ? topics.map(item => `<article class="market-card">
+      <div class="market-row-copy"><h3><a href="https://polymarket.com/event/${encodeURIComponent(item.slug)}" target="_blank" rel="noopener noreferrer">${escape(item.title)} ${icon("diagonal")}</a></h3>
+      <p class="meta">${group === "popular" ? `${t("24 小时成交额")} <strong>${volume.format(item.volume)}</strong>
+        <meter min="0" max="${peak}" value="${item.volume}" aria-label="${t("24 小时成交额")}"></meter>` :
+        t("上线时间") + " · " + stamp(item.created_at)}</p></div>
+      ${button(icon("search") + `<span>${t("查相关新闻")}</span>`, "market-news", false, `aria-label="${escape(t("查相关新闻") + " · " + item.title)}" data-market="${escape(item.slug)}" data-title="${escape(item.title)}"`)}
+      </article>`).join("") : `<p class="meta">${t(feed?.failed_at ? "话题读取失败，等待自动重试。" :
+        feed?.updated_at ? "暂无可展示的开放话题。" : "正在读取市场话题…")}</p>`;
+  }
+  panel.querySelector(".market-switch").addEventListener("click", event => {
+    const button = event.target.closest("[data-market-sort]");
+    if (!button) return;
+    group = button.dataset.marketSort;
+    for (const option of panel.querySelectorAll("[data-market-sort]")) option.setAttribute("aria-pressed", String(option === button));
+    paint();
+  });
+  async function load() {
+    if (!panel.isConnected) return;
+    try {
+      const latest = await api("/api/market-topics");
+      if (JSON.stringify(latest) !== JSON.stringify(feed)) { feed = latest; if (panel.isConnected) paint(); }
+    }
+    catch { feed = {...feed, failed_at: true}; if (panel.isConnected) paint(); }
+    if (!panel.isConnected) return;
+    window.setTimeout(load, feed.updated_at || feed.failed_at ? 60000 : 4000);
+  }
+  paint();
+  load();
 }
 
 function renderComposer(agent) {
-  return `<div class="agent-launch"><header class="agent-intro">
+  return `<div class="agent-launch"><div class="agent-entry"><header class="agent-intro">
       <div class="agent-signal" aria-hidden="true"><span class="signal-grid"></span><span class="signal-rings"></span>
         <span class="signal-sweep"></span><i></i><i></i><i></i></div>
       <div class="agent-emblem" aria-hidden="true">${mark()}</div>
       <h1>${t("你想持续关注什么？")}</h1>
       <p>${t(agent.monitoring ? "输入主题或关键词，六扇门会判断要跟踪哪些新闻。" : "说说你关心的事。六扇门会查找相关新闻，或帮你起草监测方案。")}</p>
-    </header>${composerForm(agent)}${composerSuggestions(agent)}</div>`;
+    </header>${composerForm(agent)}</div>${composerSuggestions(agent)}</div>`;
 }
 
 function composerForm(draft) {
@@ -585,7 +664,7 @@ function openComposer(intent = "", useModel = false, monitoring = false) {
   document.querySelector("#agent-intent")?.focus();
 }
 
-async function requestPlan(form) {
+async function requestPlan(form, marketTopic) {
   const data = new FormData(form);
   const intent = String(data.get("intent") ?? "").trim();
   const useModel = data.get("useModel") === "on";
@@ -605,7 +684,7 @@ async function requestPlan(form) {
   if (parseRoute().name === "home") location.hash = "#overview";
   else renderOverview();
   try {
-    const { plan, note, preview, answer } = await discover({ intent, useModel, mode: form.dataset.mode }, agent.controller.signal,
+    const { plan, note, preview, answer } = await discover({ intent, useModel, mode: form.dataset.mode, marketTopic }, agent.controller.signal,
       (type, data) => updateSearchProgress(agent, type, data));
     agent.proposal = plan;
     agent.preview = preview || null;
@@ -719,16 +798,21 @@ function renderEvents(events) {
   const pending = events.filter(event => event.status !== "resolved");
   const resolved = events.filter(event => event.status === "resolved");
   page.innerHTML = `<div class="page-title"><div><h1>${t("事件中心")}</h1><p>${t("跨任务查看待核查事件和处理进展。")}</p></div></div>
-    ${section(t("待处理"), pending.length ? pending.map(eventRow).join("") : empty(t("暂无待处理事件。")), `<span class="meta">${t("{count} 件", {count: pending.length})}</span>`)}
-    ${section(t("已处理"), resolved.length ? resolved.map(eventRow).join("") : empty(t("暂无已处理事件。")), `<span class="meta">${t("{count} 件", {count: resolved.length})}</span>`)}`;
+    <div class="events-board">
+      ${section(t("待处理"), pending.length ? pending.map(eventRow).join("") : empty(t("暂无待处理事件。")), pill(t("{count} 件", {count: pending.length}), pending.length ? "a" : ""))}
+      ${section(t("已处理"), resolved.length ? resolved.map(eventRow).join("") : empty(t("暂无已处理事件。")), pill(t("{count} 件", {count: resolved.length}), resolved.length ? "g" : ""))}
+    </div>`;
 }
 
 function renderTask(task, route, { evidence, editedRules, insights, chat, dashboard }) {
   const tab = route.tab;
   const activeTab = tab === "event" ? "summary" : tab;
   const needsSources = tab === "summary" && !task.plan.feeds.length && !task.plan.news_query && !insights.evidence_count;
-  const tabs = { summary: t("研判概览"), chat: t("任务问答"), rules: t("监测规则"), sources: t("证据库"), runs: t("运行记录") };
-  const title = `<div class="page-title ${tab === "summary" ? "summary-page-title" : tab === "chat" ? "task-chat-title" : ""}"><div>
+  const tabs = [
+    ["summary", "signal", "研判概览"], ["chat", "chat", "任务问答"], ["rules", "memory", "监测规则"],
+    ["sources", "inbox", "证据库"], ["runs", "clock", "运行记录"],
+  ];
+  const title = `<div class="page-title task-page-title ${tab === "chat" ? "task-chat-title" : ""}"><div>
     <div class="row">${pill(t(scenarios[task.plan.scenario] || "自定义"))}${task.demo ? pill(t("合成演示"), "a") : ""}
     ${pill(task.active ? t("监测中") : t("已暂停"), task.active ? "g" : "")}</div>
     <h1 class="task-title">${escape(dashboard?.title || task.plan.title)}</h1>
@@ -744,8 +828,8 @@ function renderTask(task, route, { evidence, editedRules, insights, chat, dashbo
         <div class="task-options-menu">${button(t("删除任务"), "task-delete")}</div>
       </details>
     </div></div>`;
-  const tabbar = `<nav class="tabs" aria-label="${t("任务视图")}">${Object.entries(tabs).map(([key, label]) =>
-    `<a href="${hrefFor(task.id, key)}" ${key === activeTab ? 'aria-current="page"' : ""}>${label}</a>`).join("")}</nav>`;
+  const tabbar = `<nav class="tabs" aria-label="${t("任务视图")}">${tabs.map(([key, symbol, label]) =>
+    `<a href="${hrefFor(task.id, key)}" ${key === activeTab ? 'aria-current="page"' : ""}>${icon(symbol)}${t(label)}</a>`).join("")}</nav>`;
   let content;
   if (tab === "chat") content = taskChat(task, chat.turns, chat.model);
   else if (tab === "rules") content = ruleForm(editedRules || task.plan, t("修改方案"), t("保存规则"), "update", task.intent);
@@ -755,7 +839,11 @@ function renderTask(task, route, { evidence, editedRules, insights, chat, dashbo
     const event = task.events.find(item => item.id === route.extra);
     content = event ? eventDetail(event) : empty(t("找不到该事件。"), `<a class="button" href="${hrefFor(task.id)}">${t("返回任务")}</a>`);
   } else content = summaryTab(task, insights, dashboard);
-  page.innerHTML = title + tabbar + content;
+  page.innerHTML = `<header class="task-header">${title}${tabbar}</header>${content}`;
+  const taskTabs = page.querySelector(".tabs");
+  const selectedTab = taskTabs.querySelector("[aria-current]");
+  const overflow = selectedTab.getBoundingClientRect().right - taskTabs.getBoundingClientRect().right;
+  if (overflow > 0) taskTabs.scrollLeft = overflow + 8;
   if (tab === "chat") scrollChatToLatest();
 }
 
@@ -951,7 +1039,8 @@ const chartModules = new Set(["trend", "activity", "sources", "event_chart", "go
 
 function summaryTab(task, insights, dashboard) {
   const chartsOnly = dashboard.modules.every(module => chartModules.has(module));
-  return `<div class="dashboard-grid" aria-label="${t("任务概览")}">${dashboard.modules.map(module =>
+  const marketLayout = dashboard.gold && !dashboard.custom && !chartsOnly;
+  return `<div class="dashboard-grid ${marketLayout ? "dashboard-market" : ""}" aria-label="${t("任务概览")}">${dashboard.modules.map(module =>
     `<div class="dashboard-widget ${module === "metrics" ? "dashboard-full" : ""}" data-module="${module}">
       ${dashboardWidget(module, task, insights, dashboard, chartsOnly)}
     </div>`).join("")}</div>`;
@@ -1056,6 +1145,9 @@ function goldPriceChart(quotes, report = "https://www.sge.com.cn/sjzx/quotation_
   });
   const pointValues = quotes.map(item => Number(item.close));
   const latest = quotes.at(-1);
+  const previousClose = pointValues.at(-2);
+  const change = previousClose > 0 ? (pointValues.at(-1) - previousClose) / previousClose : null;
+  const percent = new Intl.NumberFormat(language(), { style: "percent", signDisplay: "exceptZero", maximumFractionDigits: 2 });
   const source = safeURL(latest?.url || report);
   const bottom = 104;
   const min = Math.min(...pointValues);
@@ -1067,18 +1159,26 @@ function goldPriceChart(quotes, report = "https://www.sge.com.cn/sjzx/quotation_
     item,
   }));
   const line = points.map(point => `${point.x},${point.y}`).join(" ");
+  const area = points.length > 1 ? `${points[0].x},${bottom} ${line} ${points.at(-1).x},${bottom}` : "";
   return `<section class="card insight-chart gold-quote-chart">
     <div class="row spread"><h2>Au99.99</h2><span class="meta">${t("近 14 天 · 收盘")}</span></div>
     ${latest ? `<div class="gold-latest"><strong>${priceFormat.format(Number(latest.close))}</strong>
-        <span>${t("人民币/克")}</span><time class="meta" datetime="${escape(latest.day)}">${escape(latest.day)}</time></div>
+        <span>${t("人民币/克")}</span>
+        ${change !== null ? `<span class="chart-delta ${change > 0 ? "up" : change < 0 ? "down" : ""}" title="${t("较上次收盘")}">
+          <span class="sr-only">${t("较上次收盘")} </span>${percent.format(change)}</span>` : ""}
+        <time class="meta" datetime="${escape(latest.day)}">${escape(latest.day)}</time></div>
       <svg class="check-chart" viewBox="0 0 448 124" role="img" aria-label="${t("黄金收盘走势")}">
+        <defs><linearGradient id="gold-chart-fill" x2="0" y2="100%">
+          <stop offset="0" stop-color="currentColor" stop-opacity=".23"/><stop offset="1" stop-color="currentColor" stop-opacity=".015"/>
+        </linearGradient></defs>
         <line x1="61" x2="421" y1="${bottom}" y2="${bottom}"/>
         ${extent ? `<line x1="61" x2="421" y1="25" y2="25"/>
           <text x="53" y="29" text-anchor="end">${priceFormat.format(max)}</text>
           <text x="53" y="${bottom + 4}" text-anchor="end">${priceFormat.format(min)}</text>`
           : `<text x="53" y="69" text-anchor="end">${priceFormat.format(max)}</text>`}
+        ${area ? `<polygon points="${area}" fill="url(#gold-chart-fill)"/>` : ""}
         <polyline points="${line}" fill="none"/>
-        ${points.map(point => `<circle cx="${point.x}" cy="${point.y}" r="4"><title>${escape(point.item.day)} · ${escape(point.item.close)}</title></circle>`).join("")}
+        ${points.map((point, index) => `<circle ${index === points.length - 1 ? 'class="latest-point"' : ""} cx="${point.x}" cy="${point.y}" r="${index === points.length - 1 ? 5 : 3}"><title>${escape(point.item.day)} · ${escape(point.item.close)}</title></circle>`).join("")}
       </svg>
       <div class="chart-dates"><span>${escape(quotes[0].day)}</span>${quotes.length > 1 ? `<span>${escape(latest.day)}</span>` : ""}</div>`
       : `<p class="chart-empty">${t("暂无已公布的收盘价格。")}</p>`}
@@ -1785,6 +1885,18 @@ document.addEventListener("click", async event => {
     openTaskDelete();
   }
   if (action === "create") openComposer("", false, element.dataset.mode === "monitor");
+  if (action === "home-markets") {
+    const heading = page.querySelector("#market-heading");
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView({ block: "start" });
+  }
+  if (action === "market-news") {
+    const composer = page.querySelector(".home-content form");
+    if (!composer) return;
+    composer.elements.intent.value = t("跟踪相关新闻：{title}", {title: element.dataset.title});
+    await requestPlan(composer, element.dataset.market);
+    return;
+  }
   if (action === "dashboard-settings") openDashboardSettings();
   if (action === "dashboard-generate" || action === "dashboard-charts") await generateDashboardLayout(element, form);
   if (action === "dashboard-up" || action === "dashboard-down") {

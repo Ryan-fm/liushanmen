@@ -4,6 +4,15 @@
 
 本地优先的情报监测 Agent。用自然语言定义关注主题，先查看带来源的检索预览，再确认是否启用持续监测。任务 Chat 可以结合已保存证据与跨任务记忆回答追问。
 
+## 功能截图
+
+首页展示截图当日的公开市场话题，其余截图使用演示数据。点击图片可查看原尺寸。
+
+| 首页与任务概览 | 任务问答与情报收件箱 |
+| --- | --- |
+| [![首页的自然语言输入入口和场景示例](docs/screenshots/zh-home.webp)](docs/screenshots/zh-home.webp) | [![任务 Chat 展示已保存的记忆和证据引用](docs/screenshots/zh-chat.webp)](docs/screenshots/zh-chat.webp) |
+| [![任务概览展示证据增量、检查趋势和来源分布](docs/screenshots/zh-dashboard.webp)](docs/screenshots/zh-dashboard.webp) | [![今日情报收件箱突出优先进展和信源状态](docs/screenshots/zh-inbox.webp)](docs/screenshots/zh-inbox.webp) |
+
 ## 本地运行
 
 需要 Python 3.11+，以下命令使用 Python 3.11。核心服务仅使用 Python 标准库，前端为原生 HTML、CSS 和 JavaScript。
@@ -15,6 +24,8 @@ python3.11 app.py
 ```
 
 打开 [本地工作台](http://127.0.0.1:8765/)，试试「帮我跟踪 F1 比赛的新闻」。可用 `--empty` 跳过演示数据，或用 `--db` 指定数据库路径。默认数据目录为 `data/`，服务监听本机回环地址。
+
+首页的预测市场话题来自 Polymarket。服务首次启动时拉取，随后每天北京时间 08:00 更新「24 小时热门」和「最新上线」，错过时在下次启动后补跑。结果缓存在 SQLite，读取失败后每 15 分钟重试。点击话题可查看市场原页，或检索相关新闻并确认持续监测。
 
 ## 技术架构
 

@@ -4,6 +4,15 @@
 
 A local-first intelligence monitoring agent. Define a topic in natural language, review a preview with sources, and confirm before starting scheduled checks. Task chat answers follow-ups using saved evidence and shared memory.
 
+## Screenshots
+
+Home shows public market topics at capture time. The other screenshots use sample data. Select any image to open it at full size.
+
+| Home and task overview | Task chat and intelligence inbox |
+| --- | --- |
+| [![Home screen with a natural-language input and example scenarios](docs/screenshots/en-home.webp)](docs/screenshots/en-home.webp) | [![Task chat with saved memory and evidence citations](docs/screenshots/en-chat.webp)](docs/screenshots/en-chat.webp) |
+| [![Task overview with evidence activity, check trends, and source distribution](docs/screenshots/en-dashboard.webp)](docs/screenshots/en-dashboard.webp) | [![Daily intelligence inbox with priority developments and source status](docs/screenshots/en-inbox.webp)](docs/screenshots/en-inbox.webp) |
+
 ## Run locally
 
 Requires Python 3.11+. The commands below use Python 3.11. The core uses the Python standard library and plain HTML, CSS, and JavaScript.
@@ -15,6 +24,8 @@ python3.11 app.py
 ```
 
 Open the [local workspace](http://127.0.0.1:8765/) and try “Track the latest F1 news.” Use `--empty` to skip demo data or `--db` to select a database. The service binds to loopback and stores data in `data/` by default.
+
+Home features Polymarket events ranked by 24-hour volume or listing time. The service fetches them on first launch and refreshes daily at 08:00 Beijing time, catching up after a restart. SQLite holds the last successful snapshot. Failed refreshes retry after 15 minutes. Open a topic to view its market or search related news and confirm ongoing monitoring.
 
 ## Technical architecture
 

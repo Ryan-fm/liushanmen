@@ -22,6 +22,7 @@ from intel.gold_quotes import INSTRUMENT, SOURCE_ID, gold_price_request
 from intel.i18n import copy, error_text, locale
 from intel.inbox import build_inbox
 from intel.memory import draft_from_memory
+from intel.market_topics import MarketTopics, news_terms
 from intel.news import NewsDiscovery, news_scope
 from intel.rules import InputError, integer, propose, string, template, validate
 from intel.sources import KINDS, feeds, iso, normalize, now
@@ -88,10 +89,21 @@ class Application:
         self.feeds = configured_feeds
         self.news = NewsDiscovery(database, configured_feeds)
         self.delivery = Delivery(database, configured_feeds)
+        self.markets = MarketTopics(database)
         self.chat_model_lookup = chat_model_lookup
 
     def discover(self, body, *, on_progress=None, lang="zh-CN"):
         intent = string(body.get("intent"), "监测需求", 1000, True)
+        if body.get("marketTopic"):
+            feed = self.markets.visible()
+            topic = next((item for item in feed["popular"] + feed["newest"] if item["slug"] == body["marketTopic"]), None)
+            if not topic:
+                raise InputError(copy(lang, "市场话题已更新，请返回首页重新选择。", "Market topics changed. Select a topic on the home page."))
+            terms = news_terms(topic["title"])
+            subject = (topic["title"][:75], " ".join(terms)[:120], ())
+            plan, preview = self.news.inspect(intent, template(intent, lang), subject, on_progress=on_progress,
+                                              entities=terms)
+            return {"plan": plan, "note": "", "preview": preview}
         if gold_price_request(intent):
             if on_progress is not None:
                 on_progress("gold_quote_lookup", {})
@@ -111,6 +123,8 @@ class Application:
 
     def handle(self, method, path, body, *, lang="zh-CN"):
         db = self.database
+        if method == "GET" and path == ["market-topics"]:
+            return self.markets.visible()
         if path == ["memory"]:
             if method == "GET":
                 return {"notes": db.workspace_memories()}
@@ -442,6 +456,7 @@ def main():
         worker = Thread(target=run_pending, args=(application, stop), daemon=True)
         worker.start()
         Thread(target=run_delivery, args=(application, stop), daemon=True).start()
+        Thread(target=application.markets.run, args=(stop,), daemon=True).start()
         print(f"六扇门  http://127.0.0.1:{server.server_port}", flush=True)
         try:
             server.serve_forever()
