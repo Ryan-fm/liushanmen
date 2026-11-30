@@ -1,7 +1,7 @@
 """Discover public news and keep a short-lived evidence preview until confirmation."""
 from datetime import timedelta
 import re
-from threading import Lock
+import json
 from uuid import uuid4
 
 from .i18n import copy
@@ -178,8 +178,6 @@ class NewsDiscovery:
     def __init__(self, database, catalog):
         self.database = database
         self.catalog = catalog
-        self._pending = {}
-        self._lock = Lock()
 
     def inspect(self, intent, draft, subject, *, scope=None, market=False, on_progress=None, entities=None):
         label, search_term, direct = subject
@@ -248,11 +246,13 @@ class NewsDiscovery:
             "news_providers": list(NEWS_PROVIDERS), "generatedBy": "local",
         }, self.catalog)
         key = uuid4().hex
-        with self._lock:
-            self._pending = {token: value for token, value in self._pending.items() if value["expires"] > nowish}
-            if len(self._pending) >= 32:
-                self._pending.pop(next(iter(self._pending)))
-            self._pending[key] = {"intent": intent, "items": items, "expires": nowish + timedelta(minutes=30)}
+        with self.database.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute("DELETE FROM discovery_previews WHERE expires<=?", (iso(nowish),))
+            conn.execute("INSERT INTO discovery_previews(token,expires,intent,items) VALUES(?,?,?,?)",
+                         (key, iso(nowish + timedelta(minutes=30)), intent, json.dumps(items, ensure_ascii=False)))
+            conn.execute("DELETE FROM discovery_previews WHERE rowid IN "
+                         "(SELECT rowid FROM discovery_previews ORDER BY rowid DESC LIMIT -1 OFFSET 32)")
         preview = {
             "id": key, "label": label, "checked_at": iso(nowish), "count": len(items),
             "items": highlight(rank(items)), "sources": logs, "memory_focus": list(focus), "scope": scope_info,
@@ -264,23 +264,23 @@ class NewsDiscovery:
     def confirm(self, key, raw_plan):
         if not isinstance(key, str) or not re.fullmatch(r"[a-f0-9]{32}", key):
             raise InputError("请先查看一轮新闻预览")
-        with self._lock:
-            entry = self._pending.get(key)
-            if entry is None or entry["expires"] <= now():
+        with self.database.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            entry = conn.execute("SELECT * FROM discovery_previews WHERE token=? AND expires>?",
+                                 (key, iso(now()))).fetchone()
+            if entry is None:
                 raise InputError("新闻预览已过期，请重新查询后确认")
-            if entry.get("task_id"):
-                return self.database.detail(entry["task_id"])
-            plan = validate(raw_plan, self.catalog)
-            selected = configured_sources(self.catalog, plan["feeds"], plan["news_query"], plan["hours"],
-                                          plan["news_providers"])
-            if not selected:
-                raise InputError("请至少选择一个数据来源或填写公开新闻搜索词")
-            with self.database.connect() as conn:
-                conn.execute("BEGIN IMMEDIATE")
+            task_id = entry["task_id"]
+            if task_id is None:
+                plan = validate(raw_plan, self.catalog)
+                selected = configured_sources(self.catalog, plan["feeds"], plan["news_query"], plan["hours"],
+                                              plan["news_providers"])
+                if not selected:
+                    raise InputError("请至少选择一个数据来源或填写公开新闻搜索词")
                 task_id = self.database.create(plan, entry["intent"], connection=conn)
-                self.database.ingest(task_id, (item for item in entry["items"] if item["feed_id"] in selected),
-                                     connection=conn)
+                items = json.loads(entry["items"])
+                self.database.ingest(task_id, (item for item in items if item["feed_id"] in selected), connection=conn)
                 next_at = iso(now() + timedelta(minutes=plan["cadence"]))
                 conn.execute("UPDATE tasks SET active=1,next_at=? WHERE id=?", (next_at, task_id))
-            entry["task_id"] = task_id
-            return self.database.detail(task_id)
+                conn.execute("UPDATE discovery_previews SET task_id=?,items='[]' WHERE token=?", (task_id, key))
+        return self.database.detail(task_id)

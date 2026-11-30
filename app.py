@@ -1,4 +1,4 @@
-"""六扇门, local inspection workstation. Python 3.11+; no external packages."""
+"""六扇门, local inspection workstation. Agno workflow host."""
 import argparse
 from collections import ChainMap
 from concurrent.futures import ThreadPoolExecutor
@@ -17,17 +17,15 @@ from intel.dashboard import apply_instruction, infer_dashboard, validate_layout
 from intel.demo import seed
 from intel.delivery import Delivery
 from intel.engine import Engine
-from intel.f1_results import lookup_winner, race_question
-from intel.gold_quotes import INSTRUMENT, SOURCE_ID, gold_price_request
 from intel.i18n import copy, error_text, locale
 from intel.inbox import build_inbox
 from intel.memory import draft_from_memory
-from intel.market_topics import MarketTopics, news_terms
-from intel.news import NewsDiscovery, news_scope
-from intel.rules import InputError, integer, propose, string, template, validate
+from intel.market_topics import MarketTopics
+from intel.news import NewsDiscovery
+from intel.rules import InputError, integer, propose, string, validate
 from intel.sources import KINDS, feeds, iso, normalize, now
 from intel.store import Database, pack
-from intel.task_chat import answer_task_question, memory_turn
+from intel import assistant, workflows
 
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
@@ -93,36 +91,23 @@ class Application:
         self.chat_model_lookup = chat_model_lookup
 
     def discover(self, body, *, on_progress=None, lang="zh-CN"):
-        intent = string(body.get("intent"), "监测需求", 1000, True)
-        if body.get("marketTopic"):
-            feed = self.markets.visible()
-            topic = next((item for item in feed["popular"] + feed["newest"] if item["slug"] == body["marketTopic"]), None)
-            if not topic:
-                raise InputError(copy(lang, "市场话题已更新，请返回首页重新选择。", "Market topics changed. Select a topic on the home page."))
-            terms = news_terms(topic["title"])
-            subject = (topic["title"][:75], " ".join(terms)[:120], ())
-            plan, preview = self.news.inspect(intent, template(intent, lang), subject, on_progress=on_progress,
-                                              entities=terms)
-            return {"plan": plan, "note": "", "preview": preview}
-        if gold_price_request(intent):
-            if on_progress is not None:
-                on_progress("gold_quote_lookup", {})
-            plan, preview = self.news.inspect(intent, template(intent, lang), (INSTRUMENT, "", (SOURCE_ID,)),
-                                              market=True, on_progress=on_progress)
-            return {"plan": plan, "preview": preview}
-        if question := race_question(intent):
-            if on_progress is not None:
-                on_progress("official_result_lookup", {})
-            return {"answer": lookup_winner(question)}
-        subject, scope = news_scope(intent, monitoring=body.get("mode") == "monitor")
-        if subject:
-            plan, preview = self.news.inspect(intent, template(intent, lang), subject, scope=scope, on_progress=on_progress)
-            return {"plan": plan, "preview": preview}
-        plan, note = propose(intent, body.get("useModel") is True, self.feeds, lang=lang)
-        return {"plan": plan, "note": note}
+        return workflows.discover(body, self.news, self.markets, self.feeds, lang=lang, on_progress=on_progress)
+
+    def model_info(self):
+        settings = self.chat_model_lookup()
+        model = {"name": settings.name, "local": settings.local} if settings else None
+        if isinstance(settings, CodexChatModel):
+            model["provider"] = "codex"
+        return model
 
     def handle(self, method, path, body, *, lang="zh-CN"):
         db = self.database
+        if path == ["assistant", "chat"]:
+            if method == "GET":
+                return {"turns": db.chat_history(None), "model": self.model_info(), "task_notes": db.all_task_notes()}
+            if method == "POST":
+                question = string(body.get("question"), "任务提问", 1000, True)
+                return assistant.converse(db, question, lang, self.chat_model_lookup)
         if method == "GET" and path == ["market-topics"]:
             return self.markets.visible()
         if path == ["memory"]:
@@ -199,18 +184,11 @@ class Application:
                 return {**inferred, **changes, "custom": True}
         if tail == ["chat"]:
             if method == "GET":
-                settings = self.chat_model_lookup()
-                model = {"name": settings.name, "local": settings.local} if settings else None
-                if isinstance(settings, CodexChatModel):
-                    model["provider"] = "codex"
-                return {"turns": db.chat_history(task_id), "model": model}
+                return {"turns": db.chat_history(task_id), "model": self.model_info()}
             if method == "POST":
                 question = string(body.get("question"), "任务提问", 1000, True)
-                if turn := memory_turn(db, task_id, question, lang):
-                    return turn
-                answer = answer_task_question(db, task_id, question, lang, use_model=body.get("useModel") is not False,
-                                              model_lookup=self.chat_model_lookup)
-                return db.save_chat_turn(task_id, question, answer)
+                return workflows.converse(db, task_id, question, lang, use_model=body.get("useModel") is not False,
+                                          model_lookup=self.chat_model_lookup)
         if tail == ["memory"]:
             if method == "GET":
                 return {"notes": db.memories(task_id)}

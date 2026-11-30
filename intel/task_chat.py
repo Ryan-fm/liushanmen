@@ -1,14 +1,16 @@
 """Answer questions using one monitoring task and its saved references."""
 from datetime import timedelta
+from functools import partial
 import re
 from urllib.request import ProxyHandler, build_opener
 
 from .chat_model import CodexChatModel, chat_model
 from .codex_chat import codex_reply
+from .evidence_agent import generate_answer
 from .gold_quotes import SOURCE_ID as GOLD_FEED
 from .i18n import copy
 from .inbox import cluster_reports
-from .memory import (NICKNAME_PREFIX, explicit_nickname, focus_from_memory, memory_nickname, phrase_pattern,
+from .memory import (MEMORY_SCOPE, NICKNAME_PREFIX, explicit_nickname, focus_from_memory, memory_nickname, phrase_pattern,
                      rank_by_focus, remember_request, scoped_chat_memory, searchable_text)
 from .rules import TIME_WINDOW, model_json
 from .sources import CST, NoRedirect, date, iso, now
@@ -95,6 +97,12 @@ def memory_turn(database, task_id, question, lang):
             break
     if requested is not None:
         scope, content = scoped_chat_memory(requested)
+        if task_id is None and scope == "task":
+            if MEMORY_SCOPE.match(requested):
+                return database.save_chat_turn(None, question, reply(copy(
+                    lang, "请进入对应任务的 Chat 保存这条任务记忆。", "Open the relevant task chat to save a task-specific note."
+                ), mode="memory"))
+            scope = "workspace"
         if not content:
             message = copy(lang, "你想让我记住什么？可以说「记住：回复尽量简短」。",
                            'What should I remember? Try “Remember: keep replies short.”')
@@ -110,6 +118,13 @@ def memory_turn(database, task_id, question, lang):
                    if name else copy(lang, "全局记忆里还没有保存你的称呼。", "Workspace memory has no preferred name yet."))
     elif MEMORY_RECALL.fullmatch(text):
         task_scope = bool(re.search(r"任务|关注|\btask\b", text, re.I))
+        if task_id is None:
+            notes = database.workspace_memories()
+            local = database.all_task_notes()
+            points = [(note["text"], []) for note in notes]
+            points.extend((f"{note['task_title']} · {note['text']}", []) for note in local)
+            return database.save_chat_turn(None, question, reply(copy(lang, f"已保存 {len(notes)} 条全局记忆和 {len(local)} 条任务记忆。",
+                f"You have {len(notes)} shared and {len(local)} task memories."), points, mode="memory"))
         if task_scope:
             notes = database.memories(task_id)
             message = copy(lang, "这是当前任务的记忆。", "Here is what I remember for this task.") if notes else copy(
@@ -280,11 +295,16 @@ def model_reply(settings, question, task, records, notes, history, window, facts
         "verified_task_facts": {"summary": facts["text"], "points": [
             {"text": point["text"], "ids": point["refs"]} for point in facts["points"]]} if facts else None,
     }
+    return validated_model_reply(settings, instructions, context, by_id)
+
+
+def validated_model_reply(settings, instructions, context, by_id, *, general=False):
     if isinstance(settings, CodexChatModel):
-        result = codex_reply(settings, instructions, context)
+        generate = partial(codex_reply, settings)
     else:
         opener = build_opener(ProxyHandler({}), NoRedirect) if settings.local else build_opener(NoRedirect)
-        result = model_json(instructions, context, settings=settings, open_request=opener.open, timeout=45)
+        generate = partial(model_json, settings=settings, open_request=opener.open, timeout=45)
+    result = generate_answer(settings.name, instructions, context, generate, name="Workspace assistant" if general else "Evidence analyst")
     if not result or not isinstance(result.get("points"), list) or len(result["points"]) > 4:
         return None
     limitation = result.get("limitation", "")
@@ -295,7 +315,7 @@ def model_reply(settings, question, task, records, notes, history, window, facts
         if not isinstance(point, dict):
             return None
         wording, ids = point.get("text"), point.get("ids")
-        if (not isinstance(wording, str) or not wording.strip() or not isinstance(ids, list) or not ids
+        if (not isinstance(wording, str) or not wording.strip() or not isinstance(ids, list) or (not general and not ids)
                 or any(not isinstance(key, str) or key not in by_id for key in ids)):
             return None
         points.append((wording.strip()[:800], [by_id[key] for key in dict.fromkeys(ids)]))

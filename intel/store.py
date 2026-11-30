@@ -36,6 +36,10 @@ class Database:
                     id TEXT NOT NULL, data TEXT NOT NULL,
                     PRIMARY KEY (task_id, id)
                 );
+                CREATE TABLE IF NOT EXISTS discovery_previews (
+                    token TEXT PRIMARY KEY, expires TEXT NOT NULL, intent TEXT NOT NULL, items TEXT NOT NULL,
+                    task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE
+                );
                 CREATE TABLE IF NOT EXISTS task_memory (
                     task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
                     id TEXT NOT NULL, text TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
@@ -43,6 +47,9 @@ class Database:
                 );
                 CREATE TABLE IF NOT EXISTS workspace_memory (
                     id TEXT PRIMARY KEY, text TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS assistant_chat (
+                    id TEXT PRIMARY KEY, question TEXT NOT NULL, reply TEXT NOT NULL, created_at TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS task_chat (
                     id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
@@ -257,6 +264,13 @@ class Database:
         ).fetchone()
         return dict(row) if row else self._insert_memory(connection, key, text)
 
+    def all_task_notes(self):
+        with self.connect() as connection:
+            return [dict(row) for row in connection.execute("""
+                SELECT m.id,m.task_id,m.text,m.updated_at,json_extract(t.plan,'$.title') AS task_title
+                FROM task_memory m JOIN tasks t ON t.id=m.task_id ORDER BY m.updated_at DESC,m.rowid DESC
+            """)]
+
     def workspace_memories(self):
         with self.connect() as connection:
             return [dict(row) for row in connection.execute(
@@ -359,12 +373,16 @@ class Database:
         return [json.loads(row["data"]) for row in rows]
 
     def chat_history(self, key, limit=60):
-        self.task(key)
+        if key is None:
+            query = "SELECT id,question,reply,created_at FROM assistant_chat ORDER BY rowid DESC LIMIT ?"
+            params = (limit,)
+        else:
+            self.task(key)
+            query = ("SELECT id,question,reply,created_at FROM task_chat WHERE task_id=? "
+                     "ORDER BY created_at DESC,rowid DESC LIMIT ?")
+            params = (key, limit)
         with self.connect() as connection:
-            rows = connection.execute(
-                "SELECT id,question,reply,created_at FROM task_chat WHERE task_id=? "
-                "ORDER BY created_at DESC,rowid DESC LIMIT ?", (key, limit),
-            ).fetchall()
+            rows = connection.execute(query, params).fetchall()
         return [{**dict(row), "reply": json.loads(row["reply"])} for row in reversed(rows)]
 
     def save_chat_turn(self, key, question, reply, *, remember=None, memory_scope="workspace"):
@@ -375,8 +393,12 @@ class Database:
                 note = (self._remember_workspace_note(connection, remember) if memory_scope == "workspace" else
                         self._remember_chat_note(connection, key, remember))
                 turn["reply"] = {**reply, "memory": {**note, "scope": memory_scope}}
-            connection.execute("INSERT INTO task_chat(id,task_id,question,reply,created_at) VALUES(?,?,?,?,?)",
-                               (turn["id"], key, question, pack(turn["reply"]), turn["created_at"]))
+            values = (turn["id"], question, pack(turn["reply"]), turn["created_at"])
+            if key is None:
+                connection.execute("INSERT INTO assistant_chat(id,question,reply,created_at) VALUES(?,?,?,?)", values)
+            else:
+                connection.execute("INSERT INTO task_chat(id,question,reply,created_at,task_id) VALUES(?,?,?,?,?)",
+                                   (*values, key))
         return turn
 
     def inbox_snapshot(self, start, end):

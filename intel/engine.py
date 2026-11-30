@@ -7,6 +7,9 @@ from hashlib import sha256
 from threading import Lock
 
 from .i18n import copy
+from agno.workflow import StepOutput
+
+from .runtime import run_steps
 from .memory import focus_from_memory, rank_by_focus
 from .rules import InputError, model_json
 from .sources import collect_sources, configured_sources, date, iso, normalize_text, now
@@ -33,12 +36,14 @@ class Engine:
                 raise InputError("该任务已在运行")
             self._active_runs.add(key)
         try:
-            return self._run(key, mode, at, use_model)
+            payload = {"key": key, "mode": mode, "at": at, "use_model": use_model}
+            return run_steps("monitoring-check", payload, self.collect_window, self.assess_window, self.commit_check)
         finally:
             with self._lock:
                 self._active_runs.remove(key)
 
-    def _run(self, key, mode, at, use_model):
+    def collect_window(self, step):
+        key, mode, at = step.input["key"], step.input["mode"], step.input["at"]
         task = self.database.task(key)
         plan = task["plan"]
         lang = plan.get("locale", "zh-CN")
@@ -51,7 +56,6 @@ class Engine:
         end = date(at) if mode == "trial" and at else now()
         if end > now() + timedelta(minutes=2):
             raise InputError("试跑结束时间不能在未来")
-        focus = focus_from_memory(self.database.memories(key), lang)
         begin = end - timedelta(hours=plan["hours"])
         records = self.database.records(key)
         # Historical runs replay saved records by their publication timestamps.
@@ -72,6 +76,18 @@ class Engine:
             source_log.append({"source": text("订阅来源", "Subscribed feeds"), "status": "cached",
                                "note": text("回放使用已保存记录", "Replayed saved records")})
         records = [record for record in records if not record.get("feed_id") or record["feed_id"] in selected]
+        return StepOutput(content={"task": task, "records": records, "sources": source_log,
+                                   "begin": iso(begin), "end": iso(end)})
+
+    def assess_window(self, step):
+        window = step.previous_step_content
+        task, records, source_log = window["task"], window["records"], window["sources"]
+        begin, end = date(window["begin"]), date(window["end"])
+        plan = task["plan"]
+        lang = plan.get("locale", "zh-CN")
+        text = partial(copy, lang)
+        mode = step.input["mode"]
+        focus = focus_from_memory(self.database.memories(task["id"]), lang)
         observed = [rec for rec in records if begin < date(rec["published_at"]) <= end]
         observed.sort(key=lambda rec: (rec["published_at"], rec["id"]), reverse=True)
         phases = [("Query", text("公开来源", "Public sources"), "public"),
@@ -94,7 +110,7 @@ class Engine:
             candidates.append(candidate)
             if candidate["count"] > 0:
                 reasoning.append({"title": label, "note": candidate["explanation"]})
-        if use_model:
+        if step.input["use_model"]:
             for candidate in [item for item in candidates if item["count"] >= plan["minimum"]][:3]:
                 self.interpret(candidate, plan["goal"], lang)
 
@@ -126,10 +142,15 @@ class Engine:
                 "focus": list(focus), "count": len(matches),
                 "items": [{**record, "text": record["text"][:800]} for record in matches[:3]],
             }
+        return StepOutput(content={"task": task, "result": result})
+
+    def commit_check(self, step):
+        task, result = step.previous_step_content["task"], step.previous_step_content["result"]
+        mode, candidates = step.input["mode"], result["candidates"]
         stamp = now()
         run_id = self.database.save_run(task, mode, iso(stamp), result, candidates,
-                                        iso(stamp + timedelta(minutes=plan["cadence"])))
-        return {"id": run_id, "mode": mode, "created_at": iso(stamp), "result": result}
+                                        iso(stamp + timedelta(minutes=task["plan"]["cadence"])))
+        return StepOutput(content={"id": run_id, "mode": mode, "created_at": iso(stamp), "result": result})
 
     def follow_up(self, candidate, topic, plan, observed, earlier):
         text = partial(copy, plan.get("locale"))

@@ -15,12 +15,14 @@
 
 ## 本地运行
 
-需要 Python 3.11+，以下命令使用 Python 3.11。核心服务仅使用 Python 标准库，前端为原生 HTML、CSS 和 JavaScript。
+需要 Python 3.11+，以下命令使用 Python 3.11。后端使用 Agno SDK 编排工作流，前端为原生 HTML、CSS 和 JavaScript。
 
 ```sh
 git clone https://github.com/Ryan-fm/liushanmen.git
 cd liushanmen
-python3.11 app.py
+python3.11 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python app.py
 ```
 
 打开 [本地工作台](http://127.0.0.1:8765/)，试试「帮我跟踪 F1 比赛的新闻」。可用 `--empty` 跳过演示数据，或用 `--db` 指定数据库路径。默认数据目录为 `data/`，服务监听本机回环地址。
@@ -39,9 +41,15 @@ python3.11 app.py
 
 ### Agent 工作流
 
+[Agno 工作流](intel/workflows.py)负责检索分流和任务对话。监测工作流依次收集窗口数据、研判、提交结果，手动与定时检查使用同一入口。[证据问答 Agent](intel/evidence_agent.py)通过现有 Codex CLI 或兼容 HTTP 接口生成结构化回复，应用校验引用后保存。Agno 遥测在这些流程中关闭。
+
+检索预览在 SQLite 中保留 30 分钟，最多 32 份。客户端持有预览 ID 时可在后端重启后继续确认。创建任务、导入证据和登记确认结果在同一事务中完成。
+
 1. 输入目标并查看检索过程。预览中可以核对新闻原文、命中的关注词及读取失败的信源。
 2. 确认监测方案。可按主题调整来源、检查频率和阈值，并先试跑查看触发结果。
 3. 在任务概览中查看趋势、证据与事件，或用 Chat 追问。全局偏好可以说「记住：回复尽量简短」，任务专属笔记可以说「任务记忆：关注车手变动」。
+
+首页和侧栏的「全局助手」提供独立对话，使用当前工作区的全部全局记忆和各任务保存的笔记。显式保存的个人偏好会同步到任务 Chat，任务笔记保留所属任务。普通提问使用同一模型配置。
 
 ## 模型配置
 
@@ -55,7 +63,7 @@ python3.11 app.py
 ## 开发验证
 
 ```sh
-python3.11 -m unittest discover -s tests -v
+.venv/bin/python -m unittest discover -s tests -v
 ```
 
 测试覆盖信源解析、监测和简报、任务范围隔离、跨任务记忆及引用校验。情报研判的职责拆分参考了 [BettaFish](https://github.com/666ghj/BettaFish)。

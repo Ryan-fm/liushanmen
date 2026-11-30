@@ -60,7 +60,7 @@ class OfficialF1ResultsTests(TestCase):
             app = Application(database, Engine(database, catalog), catalog)
             events = []
             answer = {"status": "found", "driver": "Example Driver"}
-            with patch("app.lookup_winner", return_value=answer):
+            with patch("intel.workflows.lookup_winner", return_value=answer):
                 response = app.discover({"intent": "拉斯维加斯站的冠军是谁"},
                                         on_progress=lambda kind, data: events.append(kind))
             self.assertEqual(response, {"answer": answer})

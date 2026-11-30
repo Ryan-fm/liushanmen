@@ -23,7 +23,7 @@ const freshAgent = (intent = "", useModel = false, monitoring = false) => ({
   sources: new Map(), searchHours: 0, memoryFocus: [], summarizing: false, controller: null,
 });
 const state = { meta: { feeds: [] }, task: null, dashboard: null, memories: [], memoryDrafts: new Map(), chatDrafts: new Map(),
-  workspaceMemory: [], chatRequests: new Map(), sequence: 0, agent: freshAgent(), homeDraft: freshDraft() };
+  workspaceMemory: [], assistantTaskNotes: [], chatRequests: new Map(), sequence: 0, agent: freshAgent(), homeDraft: freshDraft() };
 let focusComposerOnLoad = false;
 let toastTimer;
 
@@ -156,12 +156,12 @@ function parseRoute() {
     const tab = ["chat", "rules", "sources", "runs", "event"].includes(parts[2]) ? parts[2] : "summary";
     return { name: "task", id: parts[1], tab, extra: parts[3] || "" };
   }
-  return { name: ["events", "inbox"].includes(parts[0]) ? parts[0] : "overview" };
+  return { name: ["events", "inbox", "assistant"].includes(parts[0]) ? parts[0] : "overview" };
 }
 
 function showLayout(route) {
   document.body.classList.toggle("home-route", route.name === "home");
-  document.body.classList.toggle("task-chat-route", route.tab === "chat");
+  document.body.classList.toggle("task-chat-route", route.tab === "chat" || route.name === "assistant");
 }
 
 function localizeWorkspace() {
@@ -187,9 +187,9 @@ async function refresh({ focus = false, editedRules = null } = {}) {
       ["summary", "chat"].includes(route.tab) ? api(apiTask(route.id) + "/memory") : Promise.resolve({ notes: [] }),
       route.name === "inbox" ? api("/api/inbox") : Promise.resolve(null),
       route.name === "inbox" ? api("/api/delivery") : Promise.resolve(null),
-      route.tab === "chat" ? api(apiTask(route.id) + "/chat") : Promise.resolve(null),
+      route.name === "assistant" ? api("/api/assistant/chat") : route.tab === "chat" ? api(apiTask(route.id) + "/chat") : Promise.resolve(null),
       route.tab === "summary" ? api(apiTask(route.id) + "/dashboard") : Promise.resolve(null),
-      route.tab === "chat" ? api("/api/memory") : Promise.resolve({ notes: [] }),
+      route.tab === "chat" || route.name === "assistant" ? api("/api/memory") : Promise.resolve({ notes: [] }),
     ]);
     if (sequence !== state.sequence) return;
     const userTasks = allTasks.filter(item => !item.demo);
@@ -198,6 +198,7 @@ async function refresh({ focus = false, editedRules = null } = {}) {
     state.dashboard = dashboard;
     state.memories = memories.notes;
     state.workspaceMemory = workspaceMemory.notes;
+    state.assistantTaskNotes = chat?.task_notes || [];
     let events = null;
     if (route.name === "events") {
       const details = await Promise.all(tasks.map(item => api(apiTask(item.id))));
@@ -207,7 +208,10 @@ async function refresh({ focus = false, editedRules = null } = {}) {
     }
     nav(tasks, route, dashboard?.title || task?.plan.title);
     if (route.name === "home") renderHome(userTasks);
-    else if (route.name === "overview") renderOverview();
+    else if (route.name === "assistant") {
+      page.innerHTML = taskChat(null, chat.turns, chat.model);
+      scrollChatToLatest();
+    } else if (route.name === "overview") renderOverview();
     else if (route.name === "inbox") renderInbox(inbox, delivery, userTasks);
     else if (route.name === "events") renderEvents(events);
     else renderTask(task, route, { evidence, editedRules, insights, chat, dashboard });
@@ -243,7 +247,7 @@ function nav(tasks, route, taskTitle) {
     </div>` : "").join("");
   document.querySelector("#crumb").textContent = route.name === "task"
     ? (taskTitle || t("监测任务"))
-    : t({ inbox: "今日情报", events: "事件中心" }[route.name] || "Agent 工作台");
+    : t({ inbox: "今日情报", events: "事件中心", assistant: "全局助手" }[route.name] || "Agent 工作台");
 }
 
 function renderOverview() {
@@ -848,45 +852,50 @@ function renderTask(task, route, { evidence, editedRules, insights, chat, dashbo
 }
 
 function taskChat(task, turns, model) {
-  const samples = [["news", "今天有什么新进展？"], ["clock", "最近一次检查有什么结果？"], ["signal", "有哪些来源读取失败？"]];
+  const global = task === null;
+  const key = task?.id || "assistant";
+  const prompt = t(global ? "向全局助手提问" : "输入关于这个任务的问题");
+  const samples = global ? [["memory", "你记住了什么？"], ["chat", "我叫什么名字？"]] : [["news", "今天有什么新进展？"], ["clock", "最近一次检查有什么结果？"], ["signal", "有哪些来源读取失败？"]];
   const usesCodex = model?.provider === "codex";
   const modelLabel = usesCodex ? "Codex" : model?.local ? t("本机模型") : t("外部模型");
   const modelNote = !model ? t("在项目 .env 填写模型配置。保存后，下次提问自动生效。") :
+    global ? t("助手会把问题、近期助手对话和工作区内保存的全部用户记忆交给已配置的模型。") :
     usesCodex ? t("提问、相关任务资料和全局记忆会通过已登录的 Codex 发送给 OpenAI。") :
     model.local ? "" : t("提问、相关任务资料和全局记忆会发送给此模型。");
   const modelStatus = `<span class="chat-model-dot"></span><span>${model ? modelLabel : t("AI 待配置")}</span>`;
-  const pending = state.chatRequests.get(task.id);
-  return `<section class="task-chat" aria-labelledby="task-chat-title" data-task="${task.id}" data-model="${Boolean(model)}">
+  const memoryCount = state.workspaceMemory.length + (global ? state.assistantTaskNotes.length : 0);
+  const pending = state.chatRequests.get(key);
+  return `<section class="task-chat" aria-labelledby="task-chat-title" data-task="${key}" data-model="${Boolean(model)}">
     <header class="task-chat-header">
       <span class="task-chat-avatar">${icon("chat")}</span>
-      <h2 id="task-chat-title">${t("任务问答")}</h2>
+      <h2 id="task-chat-title">${t(global ? "全局助手" : "任务问答")}</h2>
       ${modelNote ? `<details class="chat-model ${model ? "chat-model-ready" : ""}">
         <summary>${modelStatus}${icon("chevron")}</summary>
         <div class="chat-model-note">${model ? `<strong>${escape(model.name)}</strong>` : ""}<p>${modelNote}</p></div>
       </details>` : `<span class="chat-model chat-model-ready" title="${escape(model.name)}">${modelStatus}</span>`}
-      ${button(icon("memory") + t("全局记忆") + (state.workspaceMemory.length ? ` <span>${state.workspaceMemory.length}</span>` : ""),
+      ${button(icon("memory") + t(global ? "可用记忆" : "全局记忆") + (memoryCount ? ` <span>${memoryCount}</span>` : ""),
         "chat-memory", false, `aria-haspopup="dialog" aria-label="${t("查看全局记忆")}"`)}
     </header>
     <div class="task-chat-scroll" tabindex="0" role="region" aria-label="${t("对话记录")}">
       <div class="task-chat-content">
         <div class="task-chat-start" ${turns.length || pending ? "hidden" : ""}>
-          <span class="task-chat-avatar">${icon("chat")}</span><h3>${t("问这个任务")}</h3>
-          <p class="meta">${t("从本任务的证据、事件和运行记录里找答案。")}</p>
+          <span class="task-chat-avatar">${icon("chat")}</span><h3>${t(global ? "向全局助手提问" : "问这个任务")}</h3>
+          <p class="meta">${t(global ? "在这里保存偏好，或询问各个任务里记过的事。" : "从本任务的证据、事件和运行记录里找答案。")}</p>
           <div class="task-chat-samples">${samples.map(([symbol, sample]) => `<button type="button" data-act="task-chat-sample"
             data-question="${escape(t(sample))}">${icon(symbol)}<span>${t(sample)}</span>${icon("diagonal")}</button>`).join("")}</div>
         </div>
-        <ol class="task-chat-history">${turns.map(turn => chatTurn(task.id, turn)).join("")}</ol>
+        <ol class="task-chat-history">${turns.map(turn => chatTurn(key, turn)).join("")}</ol>
         <div class="task-chat-pending" role="status">${pending ? chatPending(pending, Boolean(model)) : ""}</div>
       </div>
     </div>
     <div class="task-chat-dock">
       <button class="button chat-latest" data-act="chat-latest" type="button" hidden>${t("最新消息")} ${icon("chevron")}</button>
       <form class="composer task-chat-form" data-form="task-chat">
-        <label class="sr-only" for="task-chat-input">${t("输入关于这个任务的问题")}</label>
+        <label class="sr-only" for="task-chat-input">${prompt}</label>
         <textarea id="task-chat-input" name="question" rows="1" maxlength="1000" required
-          placeholder="${t("输入关于这个任务的问题")}">${escape(state.chatDrafts.get(task.id))}</textarea>
+          placeholder="${prompt}">${escape(state.chatDrafts.get(key))}</textarea>
         <div class="composer-toolbar">
-          <span class="chat-scope">${icon("inbox")}${t("仅限当前任务")}</span>
+          <span class="chat-scope">${icon("inbox")}${t(global ? "整个工作区" : "仅限当前任务")}</span>
           <div class="composer-submit"><span class="composer-hint"><kbd>Enter</kbd> ${t("发送")}</span>
             <button class="button primary send" type="submit" aria-label="${t("发送消息")}" ${pending ? "disabled" : ""}>${icon("arrow")}</button></div>
         </div>
@@ -933,7 +942,7 @@ async function submitTaskChat(form) {
   scrollChatToLatest(panel);
   let failure;
   try {
-    await api(apiTask(key) + "/chat", { question });
+    await api(key === "assistant" ? "/api/assistant/chat" : apiTask(key) + "/chat", { question });
   } catch (error) {
     failure = error;
   } finally {
@@ -942,7 +951,7 @@ async function submitTaskChat(form) {
 
   if (failure && !state.chatDrafts.get(key)) state.chatDrafts.set(key, question);
   const route = parseRoute();
-  if (route.tab !== "chat" || route.id !== key) return;
+  if (key === "assistant" ? route.name !== "assistant" : route.tab !== "chat" || route.id !== key) return;
   if (!failure) {
     const refocus = document.activeElement?.id === "task-chat-input";
     await refresh();
@@ -978,7 +987,7 @@ function chatTurn(taskId, turn) {
       ${answer.points.length ? `<ul class="task-chat-points">${answer.points.map(point => chatPoint(turn, point, numbers)).join("")}</ul>` : ""}
       ${answer.limitation ? `<p class="meta task-chat-prose">${escape(answer.limitation)}</p>` : ""}
       ${answer.modelState === "unconfigured" ? `<p class="meta task-chat-prose">${t("这条回复生成时没有可用的模型配置。")}</p>` : ""}
-      ${answer.modelState === "failed" ? `<p class="meta task-chat-prose">${t("本次未能生成 AI 回答，已展示本地证据。")}</p>` : ""}
+      ${answer.modelState === "failed" ? `<p class="meta task-chat-prose">${t(taskId === "assistant" ? "模型暂时不可用，仍可查看和保存记忆。" : "本次未能生成 AI 回答，已展示本地证据。")}</p>` : ""}
       ${answer.references.length ? `<details class="task-chat-citations"><summary>${icon("link")}
         <span>${answer.references.length === 1 ? t("1 条引用") : t("{count} 条引用", {count: answer.references.length})}</span>${icon("chevron")}</summary><ol>
         ${answer.references.map((item, index) => chatReference(taskId, turn.id, item, index + 1)).join("")}
@@ -1013,6 +1022,8 @@ function chatReference(taskId, turnId, item, number) {
     const link = safeURL(item.url);
     action = `${button(t("查看记录"), "evidence", false, `data-evidence="${escape(item.target)}"`)}
       ${link ? `<a href="${escape(link)}" target="_blank" rel="noopener noreferrer">${t("查看原文")} ${icon("diagonal")}</a>` : ""}`;
+  } else if (item.kind === "task_memory") {
+    action = `<a href="${hrefFor(item.task_id, "chat")}">${t("查看任务记忆")}</a>`;
   } else if (item.kind === "workspace_memory") {
     label = memoryNoteText(label);
     action = button(t("查看全局记忆"), "chat-memory", false, 'aria-haspopup="dialog"');
@@ -1720,7 +1731,7 @@ async function submitForm(form) {
       else await api(notePath + "/remove", {});
     }
     if (dialog.contains(form)) dialog.close();
-    if (parseRoute().id === task.id) await refresh();
+    if (workspace || parseRoute().id === task?.id) await refresh();
     toast(action === "memory-remove" ? t("记忆已删除。") : t("记忆已保存。"));
   } else if (action === "run") {
     const history = data.get("asOf");
@@ -1767,8 +1778,8 @@ function composerDraft() {
 }
 
 document.addEventListener("input", event => {
-  if (event.target.id === "task-chat-input" && state.task) state.chatDrafts.set(state.task.id, event.target.value);
-  if (event.target.id === "task-memory" && state.task) {
+  if (event.target.id === "task-chat-input") state.chatDrafts.set(event.target.closest(".task-chat").dataset.task, event.target.value);
+  if (event.target.id === "task-memory") {
     const key = event.target.form.dataset.scope === "workspace" ? "workspace" : state.task.id;
     state.memoryDrafts.set(key, event.target.value);
   }
@@ -1972,7 +1983,10 @@ document.addEventListener("click", async event => {
   if (action === "import") openImport();
   if (action === "chat-memory") {
     viewDialog(t("Agent 记忆"), `<div class="chat-memory-groups">
-      ${memoryPanel(state.task, { inDialog: true, scope: "workspace" })}${memoryPanel(state.task, { inDialog: true })}</div>`);
+      ${memoryPanel(state.task, { inDialog: true, scope: "workspace" })}${state.task ? memoryPanel(state.task, { inDialog: true }) :
+        `<section class="chat-memory-panel"><h3>${t("各任务记忆")}</h3>${state.assistantTaskNotes.length ?
+          `<ul class="memory-notes">${state.assistantTaskNotes.map(note => `<li class="memory-note"><a data-act="close" href="${hrefFor(note.task_id,"chat")}">${escape(note.task_title)}</a><p>${escape(note.text)}</p></li>`).join("")}</ul>`
+          : `<p class="meta">${t("还没有记忆")}</p>`}</section>`}</div>`);
   }
   if (action === "memory-new") {
     const scope = element.dataset.scope === "workspace" ? "workspace" : "task";
