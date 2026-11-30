@@ -2,7 +2,9 @@
 
 [简体中文](README.md) · **English**
 
-A local-first intelligence monitoring agent. Define a topic in natural language, review a preview with sources, and confirm before starting scheduled checks. Task chat answers follow-ups using saved evidence and shared memory.
+Liushanmen is a local-first intelligence workspace. Give it a topic to follow and an Agno agent team searches news, checks individual claims, and links findings to the original reporting, a knowledge-base passage, or a PDF page. Turn on monitoring to receive change alerts and a daily briefing.
+
+To try it with a configured model, ask “Which recent F1 developments have been confirmed?”, select **Team assessment**, and open a citation. To suggest a use case, share one public source you follow and a change worth an alert. [Suggest a monitoring use case](https://github.com/Ryan-fm/liushanmen/issues/new?title=Monitoring+use+case)
 
 ## Screenshots
 
