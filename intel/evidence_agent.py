@@ -12,17 +12,8 @@ from agno.run.base import RunStatus
 from .codex_chat import ANSWER_SCHEMA
 
 
-@dataclass(kw_only=True)
-class EvidenceModel(Model):
-    """Bridge Agno messages to the existing single-response provider contract."""
-    generate: Callable[[str, dict], dict | None] = field(repr=False)
-
-    def invoke(self, messages, **kwargs):
-        instructions = "\n".join(message.get_content_string() for message in messages if message.role == "system")
-        context = json.loads(messages[-1].get_content_string())
-        result = self.generate(instructions, context)
-        return self._parse_provider_response(result)
-
+class JsonModel(Model):
+    """Shared Agno transport primitives for single-response JSON providers."""
     async def ainvoke(self, **kwargs):
         return await asyncio.to_thread(self.invoke, **kwargs)
 
@@ -37,6 +28,18 @@ class EvidenceModel(Model):
 
     async def ainvoke_stream(self, **kwargs):
         yield await self.ainvoke(**kwargs)
+
+
+@dataclass(kw_only=True)
+class EvidenceModel(JsonModel):
+    """Bridge Agno messages to the existing single-response provider contract."""
+    generate: Callable[[str, dict], dict | None] = field(repr=False)
+
+    def invoke(self, messages, **kwargs):
+        instructions = "\n".join(message.get_content_string() for message in messages if message.role == "system")
+        context = json.loads(messages[-1].get_content_string())
+        result = self.generate(instructions, context)
+        return self._parse_provider_response(result)
 
 
 def generate_answer(model_name, instructions, context, generate, *, name="Evidence analyst"):

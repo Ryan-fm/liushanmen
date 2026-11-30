@@ -13,6 +13,22 @@ def copy(lang, chinese, english):
 
 
 ERRORS = {
+    "知识库检索未完成，请重试。": "Knowledge search did not finish. Try again.",
+    "请选择 Markdown 或文本型 PDF。": "Choose a Markdown file or a PDF with embedded text.",
+    "文件须在 5 MB 以内。": "Choose a nonempty file of up to 5 MB.",
+    "文件编码无效。": "Invalid file encoding.",
+    "Markdown 文件须为 UTF-8 编码。": "Markdown files must be UTF-8 text.",
+    "请上传未加密且不超过 300 页的文本型 PDF。": "Choose an unencrypted text PDF of up to 300 pages.",
+    "PDF 解析失败。": "Could not parse this PDF.",
+    "提取的文档文本超过上限。": "The document exceeds the extracted text or passage limit.",
+    "没有可索引文本。扫描 PDF 请先进行 OCR。": "No indexable text. Run OCR on scanned PDFs first.",
+    "协作模型未返回有效结果，请重试。": "The team model did not return a valid response. Try again.",
+    "新闻检索工具未完成，请重试。": "The news search tool did not complete. Try again.",
+    "检索成员未完成，请重试。": "The news researcher did not finish. Try again.",
+    "协作分派未完成，请重试。": "Team delegation failed. Try again.",
+    "核查成员未完成，请重试。": "The verifier did not finish. Try again.",
+    "汇总结论的引用无效，请重试。": "The synthesis cited an unverified claim. Try again.",
+    "团队研判未完成，请重试。": "The team assessment did not finish. Try again.",
     "请确认删除该任务。": "Confirm removal of this task.",
     "请选择至少一个可用的概览模块。": "Select at least one available overview module.",
     "请指定想查看的模块，例如「只看图表」或「来源分布放最前面」。": "Name the modules you want, such as “charts only” or “sources first”.",

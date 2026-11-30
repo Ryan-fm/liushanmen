@@ -24,6 +24,7 @@ const freshAgent = (intent = "", useModel = false, monitoring = false) => ({
 });
 const state = { meta: { feeds: [] }, task: null, dashboard: null, memories: [], memoryDrafts: new Map(), chatDrafts: new Map(),
   workspaceMemory: [], assistantTaskNotes: [], chatRequests: new Map(), sequence: 0, agent: freshAgent(), homeDraft: freshDraft() };
+let knowledgeScope = "";
 let focusComposerOnLoad = false;
 let toastTimer;
 
@@ -156,6 +157,7 @@ function parseRoute() {
     const tab = ["chat", "rules", "sources", "runs", "event"].includes(parts[2]) ? parts[2] : "summary";
     return { name: "task", id: parts[1], tab, extra: parts[3] || "" };
   }
+  if (parts[0] === "knowledge") return {name: "knowledge", passage: /^\d+$/.test(parts[1]) ? parts[1] : ""};
   return { name: ["events", "inbox", "assistant"].includes(parts[0]) ? parts[0] : "overview" };
 }
 
@@ -207,7 +209,13 @@ async function refresh({ focus = false, editedRules = null } = {}) {
       events.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
     }
     nav(tasks, route, dashboard?.title || task?.plan.title);
-    if (route.name === "home") renderHome(userTasks);
+    if (route.name === "knowledge") {
+      if (!tasks.some(task => task.id === knowledgeScope)) knowledgeScope = "";
+      const content = route.passage ? await api("/api/knowledge/passages/" + route.passage)
+        : await api("/api/knowledge/list", {scope: knowledgeScope});
+      if (sequence !== state.sequence) return;
+      page.innerHTML = route.passage ? knowledgePassage(content) : knowledgeLibrary(content.documents, tasks);
+    } else if (route.name === "home") renderHome(userTasks);
     else if (route.name === "assistant") {
       page.innerHTML = taskChat(null, chat.turns, chat.model);
       scrollChatToLatest();
@@ -215,6 +223,7 @@ async function refresh({ focus = false, editedRules = null } = {}) {
     else if (route.name === "inbox") renderInbox(inbox, delivery, userTasks);
     else if (route.name === "events") renderEvents(events);
     else renderTask(task, route, { evidence, editedRules, insights, chat, dashboard });
+    if (route.tab === "chat" || route.name === "assistant") watchChatMessages(page.querySelector(".task-chat"));
     if (route.name === "overview" && focusComposerOnLoad) {
       focusComposerOnLoad = false;
       document.querySelector("#agent-intent")?.focus();
@@ -247,12 +256,49 @@ function nav(tasks, route, taskTitle) {
     </div>` : "").join("");
   document.querySelector("#crumb").textContent = route.name === "task"
     ? (taskTitle || t("监测任务"))
-    : t({ inbox: "今日情报", events: "事件中心", assistant: "全局助手" }[route.name] || "Agent 工作台");
+    : t({ knowledge: "知识库", inbox: "今日情报", events: "事件中心", assistant: "全局助手" }[route.name] || "Agent 工作台");
+}
+
+function locationLabel(row) {
+  const paragraph = t("第 {n} 段", {n: row.paragraph});
+  return [row.page ? t("PDF 第 {n} 页", {n: row.page}) : row.section, paragraph].filter(Boolean).join(" · ");
+}
+
+function knowledgePassage(row) {
+  return `<a href="#knowledge">${t("返回知识库")}</a><article class="card knowledge-reader">
+    <h1>${escape(row.name)}</h1><p class="meta">${escape(locationLabel(row))}</p>
+    ${safeURL(row.source_url) ? `<p><a href="${escape(safeURL(row.source_url))}" rel="noopener" target="_blank">${escape(row.publisher)} · ${t("来源原文")} ${icon("diagonal")}</a>
+      ${row.publisher.startsWith("Wikipedia") ? ` · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>` : ""}</p>` : ""}
+    <pre>${escape(row.text)}</pre><div class="row">
+    ${row.page ? `<a class="button" target="_blank" rel="noopener" href="/api/knowledge/pdf/${encodeURIComponent(row.doc_id)}#page=${row.page}">${t("打开 PDF 原页")}</a>` : ""}
+    ${row.prev ? `<a class="button" href="#knowledge/${row.prev}">${t("上一段")}</a>` : ""}
+    ${row.next ? `<a class="button" href="#knowledge/${row.next}">${t("下一段")}</a>` : ""}</div></article>`;
+}
+
+function knowledgeLibrary(docs, tasks) {
+  return `<div class="page-title"><div><h1>${t("知识库")}</h1><p>${t("按段落检索文档，团队核查时可引用命中的原文。")}</p></div></div>
+    <label class="field">${t("文档范围")}<select id="knowledge-scope">
+      <option value="">${t("工作区共享")}</option>${tasks.map(task =>
+        `<option value="${escape(task.id)}" ${task.id === knowledgeScope ? "selected" : ""}>${escape(task.plan.title)}</option>`).join("")}
+    </select></label>
+    <form class="card knowledge-form" data-form="knowledge-search"><label class="field">${t("检索词或研判主题")}
+      <input name="intent" required maxlength="240"></label><div class="row">
+      <button class="button primary" type="submit" name="mode" value="online">${t("联网找资料并入库")}</button>
+      <button class="button" type="submit">${t("搜索段落")}</button>
+      <button class="button" type="submit" name="mode" value="team">${t("团队研判")}</button></div>
+      <p class="meta">${t("输入公开主题可联网找资料；团队核查时如本地没有匹配段落，也会自动查找。命中的段落会交给已配置的模型。")}</p>${formError}<div data-hits aria-live="polite"></div></form>
+    <details><summary>${t("上传自己的文件")}</summary>
+    <form class="card knowledge-form" data-form="knowledge-upload"><label class="field">${t("上传 Markdown 或文本型 PDF（最大 5 MB）")}
+      <input required type="file" name="file" accept=".md,.markdown,.pdf"></label>
+      <button class="button" type="submit">${t("上传并索引")}</button>${formError}</form>
+    </details>
+    <section class="card"><h2>${t("已索引文档")}</h2>${docs.length ? docs.map(d => `<p class="knowledge-item">
+      <a href="#knowledge/${d.first_id}">${escape(d.name)}</a> <span class="meta">${escape(d.kind.toUpperCase())} · ${t("{n} 段", {n:d.passages})} · ${t(d.task_id ? "当前任务" : "工作区共享")} · ${escape(d.publisher || t("本地上传"))} · ${stamp(d.added)}</span></p>`).join("") : `<p class="meta">${t("当前范围暂无文档。")}</p>`}</section>`;
 }
 
 function renderOverview() {
   const agent = state.agent;
-  const inProgress = agent.loading || agent.answer || agent.proposal || agent.sources.size;
+  const inProgress = agent.loading || agent.answer || agent.team || agent.error || agent.proposal || agent.sources.size;
   page.innerHTML = `<div class="agent-workspace ${inProgress ? "has-conversation" : ""}">
     ${inProgress ? renderConversation(agent) : renderComposer(agent)}
   </div>`;
@@ -389,7 +435,8 @@ function composerForm(draft) {
             : ""}
         </div>
         <div class="composer-submit"><span class="composer-hint"><kbd>Enter</kbd> ${t("发送")}</span>
-          <button class="button primary send" type="submit">${t("交给 Agent")} ${icon("arrow")}</button></div>
+          <button class="button primary send" type="submit">${t("交给 Agent")} ${icon("arrow")}</button>
+          <button class="button team-submit" type="submit" name="mode" value="team">${t("团队研判")}</button></div>
       </div>
       <p class="form-error composer-error" role="alert" ${draft.error ? "" : "hidden"}>${escape(draft.error)}</p>
     </form>`;
@@ -419,6 +466,7 @@ function mark() {
 
 function renderAgentReply(agent) {
   if (agent.loading) return "";
+  if (agent.team) return renderTeamReport(agent.team);
   if (agent.answer) return renderRaceAnswer(agent.answer);
   if (agent.preview?.market) return renderMarketPreview(agent);
   if (agent.preview) return renderNews(agent);
@@ -429,6 +477,32 @@ function renderAgentReply(agent) {
   }
   return `<h1 tabindex="-1" class="reply-title">${t("这次检索没有完成")}</h1>
       <p class="reply-copy" role="alert">${escape(agent.error)}</p>${button(t("返回需求"), "back-intent")}`;
+}
+
+function renderTeamReport(report) {
+  const statuses = {supported: "有依据", insufficient: "证据不足", conflicting: "证据冲突"};
+  const cite = id => {
+    const row = report.records[id];
+    if (row?.passage) return `<a href="#knowledge/${encodeURIComponent(row.passage)}" target="_blank" rel="noopener">[${escape(id)}] ${escape(row.source)} · ${escape(locationLabel(row))}</a>`;
+    const url = row && safeURL(row.url);
+    return url ? `<a href="${escape(url)}" target="_blank" rel="noopener noreferrer">[${escape(id)}] ${escape(row.source)}</a>` : "";
+  };
+  const checks = Object.entries(report.checks).map(([id, check]) => `<details class="card">
+    <summary>${pill(t(statuses[check.verdict]))} ${escape(check.text)}</summary><p>${escape(check.reason)}</p>
+    ${check.citations.map(c => `<p><q>${escape(c.quote)}</q> ${cite(c.id)}</p>`).join("")}</details>`);
+  return `<section class="team-assessment"><h1 class="reply-title" tabindex="-1">${t("团队研判")}</h1>
+    ${report.points.map(p => {
+      const sources = new Set(p.ids.flatMap(id => report.checks[id].citations.map(c => c.id)));
+      return `<div class="card"><p>${escape(p.text)}</p><div class="row">${[...sources].map(cite).join(" ")}</div></div>`;
+    }).join("")}
+    ${report.limitation ? `<p class="notice">${escape(report.limitation)}</p>` : ""}
+    ${report.knowledge_sources?.length ? `<p class="meta">${t("联网找资料")} · ${report.knowledge_sources.map(s =>
+      `${escape(s.source)} · ${s.status === "ok" ? t("找到 {n} 份", {n:s.count}) : t("读取失败")}`).join(" / ")}</p>` : ""}
+    ${report.knowledge_hits != null ? `<p class="meta">${t("知识库命中 {n} 段", {n:report.knowledge_hits})}</p>` : ""}
+    ${checks.length ? `<h2>${t("逐条核查")}</h2>${checks.join("")}` : ""}
+    <details><summary>${t("检索过程")}</summary><p>${escape(report.query)}</p>
+      ${report.sources.map(s => `<p>${escape(s.source)} · ${escape(s.note)}</p>`).join("")}</details>
+    ${button(t("返回需求"), "back-intent")}</section>`;
 }
 
 function renderConversation(agent) {
@@ -535,6 +609,12 @@ function progressCaption(agent) {
 }
 
 function renderSearchProgress(agent) {
+  if (agent.teamPhase) {
+    if (!agent.loading && !agent.error) return "";
+    const labels = {reporter:"新闻检索员正在查找报道…", knowledge_discovery:"正在联网补充知识库…", verifier:"证据核查员正在复核主张…", synthesis:"团队负责人正在汇总研判…"};
+    return `<section class="search-progress"><div class="search-progress-head" role="status">${agent.loading ? `<span class="working-dot"></span>${t(labels[agent.teamPhase])}` : t("检索过程")}</div>
+      ${agent.sources.size ? `<ul class="search-sources">${[...agent.sources.values()].map(s => renderSource(s, agent.loading)).join("")}</ul>` : ""}</section>`;
+  }
   if (!agent.sources.size) {
     return agent.loading ? `${scopeContext(agent.newsScope)}
       <p class="working" role="status"><span class="working-dot" aria-hidden="true"></span>
@@ -554,6 +634,7 @@ function renderSearchProgress(agent) {
 }
 
 function updateSearchProgress(agent, type, data) {
+  if (type === "team_stage") agent.teamPhase = data.phase;
   if (type === "checking_sources") {
     agent.searchHours = data.hours;
     agent.memoryFocus = data.memory_focus || [];
@@ -573,7 +654,7 @@ function updateSearchProgress(agent, type, data) {
   if (state.agent !== agent || parseRoute().name !== "overview") return;
   const panel = document.querySelector("#agent-progress");
   if (!panel) return;
-  if (["official_result_lookup", "news_scope", "gold_quote_lookup"].includes(type)) {
+  if (["official_result_lookup", "news_scope", "gold_quote_lookup", "team_stage"].includes(type)) {
     panel.innerHTML = renderSearchProgress(agent);
     return;
   }
@@ -668,13 +749,13 @@ function openComposer(intent = "", useModel = false, monitoring = false) {
   document.querySelector("#agent-intent")?.focus();
 }
 
-async function requestPlan(form, marketTopic) {
+async function requestPlan(form, marketTopic, team = false, documentScope = "") {
   const data = new FormData(form);
   const intent = String(data.get("intent") ?? "").trim();
   const useModel = data.get("useModel") === "on";
   const monitoring = form.dataset.mode === "monitor";
   if (!intent) {
-    const message = form.querySelector(".composer-error");
+    const message = form.querySelector(".form-error");
     message.textContent = t("请先输入想追踪的内容。");
     message.hidden = false;
     form.elements.intent.focus();
@@ -685,11 +766,12 @@ async function requestPlan(form, marketTopic) {
   state.agent = agent;
   agent.controller = new AbortController();
   agent.loading = true;
-  if (parseRoute().name === "home") location.hash = "#overview";
+  if (parseRoute().name !== "overview") location.hash = "#overview";
   else renderOverview();
   try {
-    const { plan, note, preview, answer } = await discover({ intent, useModel, mode: form.dataset.mode, marketTopic }, agent.controller.signal,
+    const { plan, note, preview, answer, team: report } = await discover({ intent, useModel, mode: team ? "team" : form.dataset.mode, marketTopic, knowledgeScope: documentScope }, agent.controller.signal,
       (type, data) => updateSearchProgress(agent, type, data));
+    agent.team = report || null;
     agent.proposal = plan;
     agent.preview = preview || null;
     agent.answer = answer || null;
@@ -895,7 +977,9 @@ function taskChat(task, turns, model) {
         <textarea id="task-chat-input" name="question" rows="1" maxlength="1000" required
           placeholder="${prompt}">${escape(state.chatDrafts.get(key))}</textarea>
         <div class="composer-toolbar">
-          <span class="chat-scope">${icon("inbox")}${t(global ? "整个工作区" : "仅限当前任务")}</span>
+          <div class="row"><span class="chat-scope">${icon("inbox")}${t(global ? "整个工作区" : "仅限当前任务")}</span>
+            ${global || task?.plan?.feeds?.includes("sge-au9999") ? button(icon("bell")+t("金价提醒"), "task-chat-sample", false,
+              `data-question="${escape(t("金价到了 700 元/克时提醒我并留言"))}"`) : ""}</div>
           <div class="composer-submit"><span class="composer-hint"><kbd>Enter</kbd> ${t("发送")}</span>
             <button class="button primary send" type="submit" aria-label="${t("发送消息")}" ${pending ? "disabled" : ""}>${icon("arrow")}</button></div>
         </div>
@@ -916,6 +1000,31 @@ function latestChatOffset(scroller) {
   if (scroller.querySelector(".task-chat-pending:not(:empty)")) return end;
   const latest = scroller.querySelector(".task-chat-turn:last-child");
   return latest ? Math.min(end, Math.max(0, latest.offsetTop - 12)) : 0;
+}
+
+function watchChatMessages(panel) {
+  if (!panel) return;
+  const key = panel.dataset.task;
+  async function poll() {
+    if (!panel.isConnected) return;
+    try {
+      if (!document.hidden && !state.chatRequests.has(key)) {
+        const data = await api(key === "assistant" ? "/api/assistant/chat" : apiTask(key) + "/chat");
+        if (!panel.isConnected) return;
+        const known = new Set([...panel.querySelectorAll("[data-turn]")].map(node => node.dataset.turn));
+        const messages = data.turns.filter(turn => turn.reply.mode === "notification" && !known.has(turn.id));
+        if (messages.length) {
+          const scroller = panel.querySelector(".task-chat-scroll");
+          const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
+          panel.querySelector(".task-chat-history").insertAdjacentHTML("beforeend", messages.map(turn => chatTurn(key,turn)).join(""));
+          panel.querySelector(".task-chat-start").hidden = true;
+          if (atBottom) scrollChatToLatest(panel);
+        }
+      }
+    } catch { /* The next poll will pick up persisted messages. */ }
+    if (panel.isConnected) window.setTimeout(poll, 30000);
+  }
+  window.setTimeout(poll, 30000);
 }
 
 function scrollChatToLatest(panel = page.querySelector(".task-chat")) {
@@ -969,19 +1078,21 @@ async function submitTaskChat(form) {
 
 function chatTurn(taskId, turn) {
   const answer = turn.reply;
-  const modelLabel = answer.mode === "memory" ? ["Agent 记忆", "g"] :
+  const modelLabel = answer.mode === "notification" ? ["价格提醒","g"] : answer.mode === "tool" ? ["系统工具","g"] : answer.mode === "memory" ? ["Agent 记忆", "g"] :
     answer.mode === "model" ? [answer.provider === "codex" ? "Codex 回答" : "AI 回答", "g"] :
     ({ unconfigured: ["AI 待配置", "a"], failed: ["AI 调用失败", "a"] }[answer.modelState] ||
       ["本地证据", ""]);
   const numbers = new Map(answer.references.map((item, index) => [item.id, index + 1]));
-  return `<li class="task-chat-turn">
-    <div class="user-turn"><p>${escape(turn.question)}</p></div>
+  return `<li class="task-chat-turn" data-turn="${escape(turn.id)}">
+    ${turn.question ? `<div class="user-turn"><p>${escape(turn.question)}</p></div>` : ""}
     <article class="task-chat-answer" tabindex="-1" aria-label="${t("六扇门")}">
       <span class="task-chat-avatar assistant-avatar">${icon("chat")}</span>
       <div class="task-chat-reply"><div class="task-chat-speaker"><strong>${t("六扇门")}</strong>
         ${pill(t(modelLabel[0]), modelLabel[1])}
         <time class="meta" datetime="${escape(turn.created_at)}">${stamp(turn.created_at)}</time></div>
       ${answer.text ? `<p class="task-chat-prose">${escape(answer.text)}</p>` : ""}
+      ${answer.suggested_command ? button(escape(answer.suggested_command), "task-chat-sample", false, `data-question="${escape(answer.suggested_command)}"`) : ""}
+      ${answer.mode === "notification" && safeURL(answer.source_url) ? `<a href="${escape(safeURL(answer.source_url))}" target="_blank" rel="noopener">${t("查看上金所官方行情")}</a>` : ""}
       ${answer.memory ? `<button type="button" class="chat-saved-memory" data-act="chat-memory" aria-haspopup="dialog">
         ${icon("check")}<span>${escape(memoryNoteText(answer.memory.text))}</span>${icon("diagonal")}</button>` : ""}
       ${answer.points.length ? `<ul class="task-chat-points">${answer.points.map(point => chatPoint(turn, point, numbers)).join("")}</ul>` : ""}
@@ -1672,6 +1783,26 @@ async function submitForm(form) {
   const action = form.dataset.form;
   const data = new FormData(form);
   const task = state.task;
+  if (action === "knowledge-upload") {
+    const file = data.get("file");
+    if (!file?.size || file.size > 5 * 1024 * 1024) throw Error(t("文件须在 5 MB 以内。"));
+    const scope = knowledgeScope;
+    const encoded = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result).split(",")[1]);
+      reader.onerror = () => reject(Error(t("读取文件失败")));
+      reader.readAsDataURL(file);
+    });
+    const saved = await api("/api/knowledge/upload", {scope, name:file.name, content:encoded});
+    if (form.isConnected) { await refresh(); toast(t(saved.existing ? "文档已索引。" : "文档索引完成。")); }
+    return;
+  }
+  if (action === "knowledge-search") {
+    const hits = await api("/api/knowledge/search", {scope:knowledgeScope, query:data.get("intent")});
+    form.querySelector("[data-hits]").innerHTML = hits.hits.length ? hits.hits.map(hit => `<p class="knowledge-item">
+      <a href="#knowledge/${hit.id}">${escape(hit.name)} · ${escape(locationLabel(hit))}</a><br>${escape(hit.text.slice(0,180))}</p>`).join("") : t("没有匹配段落。");
+    return;
+  }
   if (action === "task-delete") {
     const key = form.dataset.task;
     await api(apiTask(key) + "/remove", {confirmed: true});
@@ -1794,6 +1925,11 @@ document.addEventListener("input", event => {
 });
 
 document.addEventListener("change", async event => {
+  if (event.target.id === "knowledge-scope") {
+    knowledgeScope = event.target.value;
+    await refresh();
+    return;
+  }
   if (event.target.matches(".language-select")) {
     const hash = location.hash;
     const editor = page.querySelector('form[data-form="update"]');
@@ -1857,15 +1993,43 @@ document.addEventListener("submit", async event => {
   const form = event.target.closest("[data-form]");
   if (!form) return;
   event.preventDefault();
+  if (form.dataset.form === "knowledge-search" && form.getAttribute("aria-busy") === "true") return;
+  if (form.dataset.form === "knowledge-search" && event.submitter?.value === "online") {
+    const query = form.elements.intent.value.trim();
+    const scope = knowledgeScope;
+    const hits = form.querySelector("[data-hits]");
+    hits.textContent = t("正在联网补充知识库…");
+    form.setAttribute("aria-busy", "true");
+    const buttons = [...form.querySelectorAll("button")];
+    buttons.forEach(b => b.disabled = true);
+    try {
+      const result = await api("/api/knowledge/discover", {query, scope});
+      if (!form.isConnected) return;
+      await refresh();
+      if (parseRoute().name !== "knowledge" || knowledgeScope !== scope) return;
+      const current = page.querySelector('[data-form="knowledge-search"]');
+      if (!current) return;
+      current.elements.intent.value = query;
+      current.querySelector("[data-hits]").innerHTML = result.sources.map(s =>
+        `<p>${escape(s.source)} · ${s.status === "ok" ? t("找到 {n} 份", {n:s.count}) : t("读取失败")}</p>`).join("") +
+        result.documents.map(d => `<p><a href="#knowledge/${d.first_id}">${escape(d.name)}</a> · ${t(d.existing ? "已在库中" : "已入库")}</p>`).join("");
+    } catch (error) { hits.textContent = error.message; }
+    finally { form.removeAttribute("aria-busy"); buttons.forEach(b => b.disabled = false); }
+    return;
+  }
+  if (form.dataset.form === "knowledge-search" && event.submitter?.value === "team") {
+    await requestPlan(form, undefined, true, knowledgeScope);
+    return;
+  }
   if (form.dataset.form === "propose") {
-    await requestPlan(form);
+    await requestPlan(form, undefined, event.submitter?.value === "team");
     return;
   }
   if (form.dataset.form === "task-chat") {
     await submitTaskChat(form);
     return;
   }
-  const submit = form.querySelector('button[type="submit"]');
+  const submit = event.submitter || form.querySelector('button[type="submit"]');
   const error = form.querySelector(".form-error");
   if (submit.disabled) return;
   submit.disabled = true;

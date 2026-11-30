@@ -7,6 +7,7 @@ from .i18n import copy
 from .market_topics import news_terms
 from .news import news_scope
 from .rules import InputError, propose, string, template
+from .reminder_tools import reminder_turn
 from .runtime import run_steps
 from .task_chat import answer_task_question, memory_turn
 
@@ -49,6 +50,10 @@ def discover(body, news, markets, feeds, *, lang, on_progress):
 
 
 def converse(database, task_id, question, lang, *, use_model, model_lookup):
+    def system_tools(step):
+        turn = reminder_turn(database, task_id, step.input, lang, model_lookup if use_model else None)
+        return StepOutput(content=turn, stop=True) if turn is not None else StepOutput(content=step.input)
+
     def handle_memory(step):
         turn = memory_turn(database, task_id, step.input, lang)
         return StepOutput(content=turn, stop=True) if turn is not None else StepOutput(content=step.input)
@@ -61,4 +66,4 @@ def converse(database, task_id, question, lang, *, use_model, model_lookup):
     def save_turn(step):
         return StepOutput(content=database.save_chat_turn(task_id, step.input, step.previous_step_content))
 
-    return run_steps("task-conversation", question, handle_memory, answer, save_turn)
+    return run_steps("task-conversation", question, system_tools, handle_memory, answer, save_turn)

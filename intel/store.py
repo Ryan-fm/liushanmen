@@ -31,6 +31,23 @@ class Database:
                     active INTEGER NOT NULL DEFAULT 0, demo INTEGER NOT NULL DEFAULT 0,
                     created_at TEXT NOT NULL, next_at TEXT, revision INTEGER NOT NULL DEFAULT 1
                 );
+                CREATE TABLE IF NOT EXISTS knowledge_documents (
+                    id TEXT PRIMARY KEY, task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+                    name TEXT NOT NULL, kind TEXT NOT NULL, added TEXT NOT NULL, original BLOB NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS knowledge_origins (
+                    doc_id TEXT PRIMARY KEY REFERENCES knowledge_documents(id) ON DELETE CASCADE,
+                    url TEXT NOT NULL, publisher TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS knowledge_passages (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, doc_id TEXT NOT NULL REFERENCES knowledge_documents(id) ON DELETE CASCADE,
+                    page INTEGER, paragraph INTEGER NOT NULL, section TEXT NOT NULL, text TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS knowledge_doc_chunks ON knowledge_passages(doc_id,id);
+                CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_fts USING fts5(name,section,body);
+                CREATE TRIGGER IF NOT EXISTS knowledge_remove AFTER DELETE ON knowledge_passages BEGIN
+                    DELETE FROM knowledge_fts WHERE rowid=old.id;
+                END;
                 CREATE TABLE IF NOT EXISTS evidence (
                     task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
                     id TEXT NOT NULL, data TEXT NOT NULL,
@@ -72,6 +89,14 @@ class Database:
                     UNIQUE (task_id, topic)
                 );
                 CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS gold_reminders (
+                    id TEXT PRIMARY KEY, task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+                    threshold TEXT NOT NULL, direction TEXT NOT NULL, locale TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'active', created_at TEXT NOT NULL, next_at TEXT NOT NULL,
+                    last_day TEXT, last_close TEXT, last_error TEXT, triggered_at TEXT
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS gold_active_rule ON gold_reminders(
+                    IFNULL(task_id,''),threshold,direction) WHERE status='active';
                 CREATE TABLE IF NOT EXISTS notification_outbox (
                     id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL,
                     created_at TEXT NOT NULL, next_at TEXT NOT NULL, sent_at TEXT,
@@ -141,6 +166,8 @@ class Database:
                 "DELETE FROM notification_outbox WHERE kind='change' "
                 "AND id IN (SELECT 'change:' || id FROM runs WHERE task_id=?)", (key,)
             )
+            connection.execute("DELETE FROM notification_outbox WHERE id IN "
+                               "(SELECT 'gold:' || id FROM gold_reminders WHERE task_id=?)", (key,))
             removed = connection.execute("DELETE FROM tasks WHERE id=?", (key,))
             if removed.rowcount != 1:
                 raise InputError("找不到任务")
@@ -385,20 +412,22 @@ class Database:
             rows = connection.execute(query, params).fetchall()
         return [{**dict(row), "reply": json.loads(row["reply"])} for row in reversed(rows)]
 
-    def save_chat_turn(self, key, question, reply, *, remember=None, memory_scope="workspace"):
+    def save_chat_turn(self, key, question, reply, *, remember=None, memory_scope="workspace", connection=None):
+        if connection is None:
+            with self.connect() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                return self.save_chat_turn(key, question, reply, remember=remember, memory_scope=memory_scope, connection=conn)
         turn = {"id": uuid4().hex, "question": question, "reply": reply, "created_at": iso(now())}
-        with self.connect() as connection:
-            if remember is not None:
-                connection.execute("BEGIN IMMEDIATE")
-                note = (self._remember_workspace_note(connection, remember) if memory_scope == "workspace" else
-                        self._remember_chat_note(connection, key, remember))
-                turn["reply"] = {**reply, "memory": {**note, "scope": memory_scope}}
-            values = (turn["id"], question, pack(turn["reply"]), turn["created_at"])
-            if key is None:
-                connection.execute("INSERT INTO assistant_chat(id,question,reply,created_at) VALUES(?,?,?,?)", values)
-            else:
-                connection.execute("INSERT INTO task_chat(id,question,reply,created_at,task_id) VALUES(?,?,?,?,?)",
-                                   (*values, key))
+        if remember is not None:
+            note = (self._remember_workspace_note(connection, remember) if memory_scope == "workspace" else
+                    self._remember_chat_note(connection, key, remember))
+            turn["reply"] = {**reply, "memory": {**note, "scope": memory_scope}}
+        values = (turn["id"], question, pack(turn["reply"]), turn["created_at"])
+        if key is None:
+            connection.execute("INSERT INTO assistant_chat(id,question,reply,created_at) VALUES(?,?,?,?)", values)
+        else:
+            connection.execute("INSERT INTO task_chat(id,question,reply,created_at,task_id) VALUES(?,?,?,?,?)",
+                               (*values, key))
         return turn
 
     def inbox_snapshot(self, start, end):

@@ -22,7 +22,7 @@ ANSWER_SCHEMA = {
 }
 
 
-def codex_reply(settings, instructions, context):
+def codex_reply(settings, instructions, context, *, output_schema=ANSWER_SCHEMA):
     # Use the CLI's ChatGPT login. Keep project API keys out of the subprocess.
     env = {key: value for key, value in os.environ.items() if key == "CODEX_HOME"
            or not key.startswith(("CODEX_", "OPENAI_", "LSM_LLM_", "LSM_TASK_LLM_"))}
@@ -30,7 +30,7 @@ def codex_reply(settings, instructions, context):
         with TemporaryDirectory(prefix="liushanmen-codex-") as directory:
             schema = Path(directory) / "schema.json"
             output = Path(directory) / "answer.json"
-            schema.write_text(json.dumps(ANSWER_SCHEMA), encoding="utf-8")
+            schema.write_text(json.dumps(output_schema), encoding="utf-8")
             command = [settings.executable, "-a", "never", "exec", "--ephemeral", "--ignore-user-config",
                        "--skip-git-repo-check", "--sandbox", "read-only", "--disable", "shell_tool",
                        "--disable", "plugins", "--disable", "apps", "--disable", "multi_agent_v2",

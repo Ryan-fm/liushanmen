@@ -20,7 +20,10 @@ from intel.engine import Engine
 from intel.i18n import copy, error_text, locale
 from intel.inbox import build_inbox
 from intel.memory import draft_from_memory
+from intel.knowledge import Knowledge
 from intel.market_topics import MarketTopics
+from intel.reminder_tools import PriceWatcher
+from intel.news_team import NewsTeam
 from intel.news import NewsDiscovery
 from intel.rules import InputError, integer, propose, string, validate
 from intel.sources import KINDS, feeds, iso, normalize, now
@@ -87,10 +90,21 @@ class Application:
         self.feeds = configured_feeds
         self.news = NewsDiscovery(database, configured_feeds)
         self.delivery = Delivery(database, configured_feeds)
+        self.knowledge = Knowledge(database)
         self.markets = MarketTopics(database)
         self.chat_model_lookup = chat_model_lookup
 
     def discover(self, body, *, on_progress=None, lang="zh-CN"):
+        if body.get("mode") == "team":
+            topic = string(body.get("intent"), "监测需求", 1000, True)
+            settings = self.chat_model_lookup()
+            if settings is None:
+                raise InputError(copy(lang, "请先配置任务 Chat 模型以运行团队研判。", "Configure a chat model to run a team assessment."))
+            scope = string(body.get("knowledgeScope") or "", "任务 ID", 64) or None
+            if scope:
+                self.database.task(scope)
+            return {"team": NewsTeam(settings, self.feeds, topic, lang, on_progress,
+                                    knowledge=self.knowledge, scope=scope).run()}
         return workflows.discover(body, self.news, self.markets, self.feeds, lang=lang, on_progress=on_progress)
 
     def model_info(self):
@@ -102,6 +116,19 @@ class Application:
 
     def handle(self, method, path, body, *, lang="zh-CN"):
         db = self.database
+        if path[:1] == ["knowledge"]:
+            scope = string(body.get("scope") or "", "任务 ID", 64) or None
+            if method == "POST" and path == ["knowledge", "list"]:
+                return {"documents": self.knowledge.documents(scope)}
+            if method == "POST" and path == ["knowledge", "discover"]:
+                return self.knowledge.discover(body.get("query"), scope)
+            if method == "POST" and path == ["knowledge", "upload"]:
+                return self.knowledge.upload(body.get("name"), body.get("content"), scope)
+            if method == "POST" and path == ["knowledge", "search"]:
+                return {"hits": self.knowledge.search(body.get("query"), scope)}
+            if method == "GET" and len(path) == 3 and path[1] == "passages":
+                return self.knowledge.passage(path[2])
+            return None
         if path == ["assistant", "chat"]:
             if method == "GET":
                 return {"turns": db.chat_history(None), "model": self.model_info(), "task_notes": db.all_task_notes()}
@@ -333,6 +360,13 @@ def handler_for(app):
                     self.json(404, {"error": error_text("找不到页面", lang)})
                     return
                 parts = path.removeprefix("/api/").strip("/").split("/")
+                if method == "GET" and len(parts) == 3 and parts[:2] == ["knowledge", "pdf"]:
+                    pdf = app.knowledge.pdf(parts[2])
+                    if pdf is not None:
+                        self.respond(200, pdf, "application/pdf")
+                    else:
+                        self.json(404, {"error": error_text("找不到请求的资源", lang)})
+                    return
                 if method == "GET" and parts == ["briefings", "latest"]:
                     briefing = app.database.latest_briefing()
                     if briefing:
@@ -434,6 +468,7 @@ def main():
         worker = Thread(target=run_pending, args=(application, stop), daemon=True)
         worker.start()
         Thread(target=run_delivery, args=(application, stop), daemon=True).start()
+        Thread(target=PriceWatcher(db).run, args=(stop,), daemon=True).start()
         Thread(target=application.markets.run, args=(stop,), daemon=True).start()
         print(f"六扇门  http://127.0.0.1:{server.server_port}", flush=True)
         try:

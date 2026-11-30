@@ -51,6 +51,18 @@ SQLite retains up to 32 discovery previews for 30 minutes. A client with the pre
 
 Open Workspace assistant from Home or the sidebar for an independent conversation using all shared memories and saved task notes. Preferences saved here are available in task chat, and task notes retain their origin. The assistant uses the same model configuration.
 
+**Team assessment** is available from Home and the Agent workspace. Enter a public news topic and select Team assessment. An Agno Team lead delegates to a news researcher and an evidence verifier. The researcher searches feeds, and the verifier checks claims against quoted feed titles and excerpts. The lead synthesizes supported claims. Expand the reviews for excerpts, verdicts and source links. The team uses the task chat model configuration.
+
+## Knowledge base
+
+Enter a public topic and choose **Find and index online sources**. General search retrieves a revision-linked Wikipedia introduction. F1 topics also search the FIA catalogue for the specified season’s latest listed sporting or technical rules PDF. Each imported passage links to its publisher. On a local miss the verifier searches online for the public topic and retries retrieval.
+
+Open Knowledge base in the sidebar, choose the workspace or a task, and upload UTF-8 Markdown or a text PDF (up to 5 MB per file). SQLite FTS5 ranks passages with BM25 and indexes adjacent characters for Chinese search. PDF citations retain physical page numbers, and Markdown citations retain headings and paragraph locations. Identical uploads in a scope reuse the index. Changed files have independent versions.
+
+Search for a passage or start Team assessment from the library. The verifier searches shared documents plus those belonging to the selected task. Assessments from Home or the Agent workspace use shared documents only. Matching passages go to the configured model. Follow a K citation to see its indexed passage or open the original PDF page.
+
+In gold task chat or the workspace assistant, say “Notify me when gold reaches 700 CNY/g”. Agno tools persist one-time alerts in SQLite. While running, the service checks official SGE Au99.99 daily closes every 15 minutes and posts in the originating conversation when a threshold is reached or crossed. Enabled macOS alerts also use the desktop delivery queue. Use “List reminders” and “Cancel reminder ID” to manage them.
+
 ## Model configuration
 
 Copy the [configuration template](.env.example) to `.env` and choose one setup. Task chat reads the file on the next question. Environment variables inherited at startup take precedence.

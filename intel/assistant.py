@@ -1,9 +1,12 @@
 """Workspace-wide Agno conversation using the user's saved memory scopes."""
 from .i18n import copy
+from .reminder_tools import reminder_turn
 from .task_chat import dialogue_context, memory_turn, reference, reply, validated_model_reply
 
 
 def converse(database, question, lang, model_lookup):
+    if turn := reminder_turn(database, None, question, lang, model_lookup):
+        return turn
     if turn := memory_turn(database, None, question, lang):
         return turn
 

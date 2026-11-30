@@ -289,6 +289,9 @@ p { line-height: 1.7; }
 }
 .composer-context { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; min-width: 0; color: var(--muted); }
 .composer-context .checkbox { font-size: .78rem; }
+.composer-toolbar:has(.team-submit), .composer-submit:has(.team-submit) { flex-wrap: wrap; }
+.team-assessment { display: grid; gap: 10px; }
+.team-assessment > .button { justify-self: start; }
 .composer-submit { display: flex; gap: 13px; align-items: center; }
 .composer-hint { font-size: .73rem; line-height: 1.45; color: var(--muted); white-space: nowrap; }
 kbd { border: 1px solid var(--line); background: var(--surface-raised); border-radius: 4px; padding: 1px 4px; font-size: .7rem; }
@@ -963,3 +966,9 @@ summary { cursor: pointer; color: var(--accent); font-size: .88rem; font-weight:
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+.knowledge-form { margin:14px 0; display:grid; gap:12px; justify-items:start; }
+.knowledge-form .field { width:100%; }
+.knowledge-item { padding:10px 0; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
+.knowledge-reader { margin-top:12px; }
+.knowledge-reader pre { white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; line-height:1.75; border-left:3px solid var(--accent-line); padding:12px; }
