@@ -4,7 +4,7 @@
 
 六扇门是本地优先的个人情报工作台。给它一个长期关注的话题，Agno Agent 团队会查新闻、逐条核对主张，并把引用定位到原始报道、知识库段落或 PDF 页码。你可以把同一话题设为持续监测，接收变化提醒和每日简报。
 
-想实际试一次？配置模型后，在工作台输入「F1 最近有哪些已确认的赛事进展？」，选择 **团队研判**，再展开一条结论核对出处。欢迎用一个公开信源和一条希望收到的提醒，描述你的使用场景。[提交监测场景](https://github.com/Ryan-fm/liushanmen/issues/new?title=Monitoring+use+case)
+**跨境卖家示例。** 爱尔兰 CCPC 公告列出了玩具型号 PZ-473 和批次 20250501-1。给采购的任务是把公告与在售清单逐项对照。型号、批次均相符的优先复核，缺少批次的请供应商补资料。可在知识库导入[可复现的案例笔记](examples/toy-recall.md)，搜索型号并打开引用段落。示例库存由我们虚构，公告可在 [CCPC 原文](https://www.ccpc.ie/consumer-advice/product-safety/product-safety-notifications/details/david-fun-max-limited-t-a-hugmie-recalls-pinvi-cute-kawaii-food-squishies) 核对。
 
 ## 功能截图
 
@@ -27,7 +27,7 @@ python3.11 -m venv .venv
 .venv/bin/python app.py
 ```
 
-打开 [本地工作台](http://127.0.0.1:8765/)，试试「帮我跟踪 F1 比赛的新闻」。可用 `--empty` 跳过演示数据，或用 `--db` 指定数据库路径。默认数据目录为 `data/`，服务监听本机回环地址。
+打开 [本地工作台](http://127.0.0.1:8765/)，试试「跟踪「欧盟玩具召回」的新闻」。可用 `--empty` 跳过演示数据，或用 `--db` 指定数据库路径。默认数据目录为 `data/`，服务监听本机回环地址。
 
 首页的预测市场话题来自 Polymarket。服务首次启动时拉取，随后每天北京时间 08:00 更新「24 小时热门」和「最新上线」，错过时在下次启动后补跑。结果缓存在 SQLite，读取失败后每 15 分钟重试。点击话题可查看市场原页，或检索相关新闻并确认持续监测。
 

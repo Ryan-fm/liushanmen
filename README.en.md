@@ -4,7 +4,7 @@
 
 Liushanmen is a local-first intelligence workspace. Give it a topic to follow and an Agno agent team searches news, checks individual claims, and links findings to the original reporting, a knowledge-base passage, or a PDF page. Turn on monitoring to receive change alerts and a daily briefing.
 
-To try it with a configured model, ask “Which recent F1 developments have been confirmed?”, select **Team assessment**, and open a citation. To suggest a use case, share one public source you follow and a change worth an alert. [Suggest a monitoring use case](https://github.com/Ryan-fm/liushanmen/issues/new?title=Monitoring+use+case)
+**Cross-border seller example.** An Irish CCPC recall identifies model PZ-473 and batch 20250501-1. Compare both fields with a stock list and request missing batch details from the supplier. Import the [worked example](examples/toy-recall.md) into Knowledge base, search for the model and open its passage. The inventory rows are fictional. [Original CCPC notice](https://www.ccpc.ie/consumer-advice/product-safety/product-safety-notifications/details/david-fun-max-limited-t-a-hugmie-recalls-pinvi-cute-kawaii-food-squishies)
 
 ## Screenshots
 
@@ -27,7 +27,7 @@ python3.11 -m venv .venv
 .venv/bin/python app.py
 ```
 
-Open the [local workspace](http://127.0.0.1:8765/) and try “Track the latest F1 news.” Use `--empty` to skip demo data or `--db` to select a database. The service binds to loopback and stores data in `data/` by default.
+Open the [local workspace](http://127.0.0.1:8765/) and try “Track news about EU toy recalls.” Use `--empty` to skip demo data or `--db` to select a database. The service binds to loopback and stores data in `data/` by default.
 
 Home features Polymarket events ranked by 24-hour volume or listing time. The service fetches them on first launch and refreshes daily at 08:00 Beijing time, catching up after a restart. SQLite holds the last successful snapshot. Failed refreshes retry after 15 minutes. Open a topic to view its market or search related news and confirm ongoing monitoring.
 

@@ -6,11 +6,11 @@ const taskNav = document.querySelector("#task-nav");
 const toastEl = document.querySelector("#toast");
 
 const TEMPLATES = {
-  news: "帮我跟踪 F1 比赛的新闻",
-  sports: "主场比赛期间监测「秋季杯」，重点盯入场、验票、交通与接驳。近 48 小时内至少 3 条相关反馈时调查。",
-  game: "盯住游戏「远星纪行」新版本的玩家反馈，重点核实闪退、登录失败和存档问题。近 72 小时至少 3 条才提报。",
+  news: "跟踪「欧盟玩具召回」的新闻，列出公告涉及的市场、型号和批次。",
+  policy: "跟踪「欧盟包装法规」的新闻，区分提案、已公布的规则和生效日期。",
+  shipping: "跟踪「欧洲港口罢工」的新闻，整理受影响港口、日期和承运人公告。",
   brand: "跟踪新品「南岸随行杯」的用户投诉，关注商品质量和售后。近 48 小时至少 3 条独立反馈才发起调查。",
-  business: "跟踪「智慧场馆」相关的招标，关注新项目、更正和延期。近 7 天有 1 条相关信息就核对。",
+  business: "跟踪「亚马逊欧洲站费用调整」的新闻，重点关注适用站点、费用项目和执行日期。",
 };
 const scenarios = { sports: "体育赛事", game: "游戏版本", brand: "品牌口碑", business: "行业商机", general: "自定义" };
 const kinds = { internal: "自有资料", public: "公开资料", media: "媒体文字稿" };
@@ -426,10 +426,10 @@ function composerForm(draft) {
   return `<form class="composer" data-form="propose" data-mode="${draft.monitoring ? "monitor" : "ask"}">
       <label class="sr-only" for="agent-intent">${t("描述监测需求")}</label>
       <textarea id="agent-intent" name="intent" maxlength="1000" rows="4" required
-        placeholder="${t("例如，帮我跟踪 F1 比赛的新闻…")}">${escape(draft.intent)}</textarea>
+        placeholder="${t("例如，跟踪欧盟玩具召回，帮我核对商品型号…")}">${escape(draft.intent)}</textarea>
       <div class="composer-toolbar">
         <div class="composer-context">
-          <button class="example-prompt" type="button" data-act="template" data-template="news">${icon("news")}${t("试试 F1 新闻")}</button>
+          <button class="example-prompt" type="button" data-act="template" data-template="news">${icon("news")}${t("试试玩具召回")}</button>
           ${state.meta.modelConfigured
             ? `<label class="checkbox"><input type="checkbox" name="useModel" ${draft.useModel ? "checked" : ""}>${t("用模型起草")}</label>`
             : ""}
@@ -444,16 +444,16 @@ function composerForm(draft) {
 
 function composerSuggestions(draft) {
   const suggestions = [
-    ["sports", t("赛场反馈"), t("盯入场、验票和接驳")],
-    ["game", t("游戏发版"), t("找闪退、登录和存档问题")],
-    ["brand", t("新品口碑"), t("跟踪商品质量与售后反馈")],
-    ["business", t("行业动态"), t("跟踪新招标和公告变更")],
+    ["policy", "news", t("包装规则"), t("核对适用范围与生效日")],
+    ["shipping", "clock", t("物流异常"), t("跟踪港口与承运人公告")],
+    ["brand", "brand", t("新品口碑"), t("跟踪商品质量与售后反馈")],
+    ["business", "business", t("平台费用"), t("核对站点、费用和日期")],
   ];
   return `<section class="suggestions" aria-label="${t("需求示例")}">
       <h2>${t("从一个场景开始")}</h2>
-      <div class="suggestions-grid">${suggestions.map(([key, label, description]) => `
+      <div class="suggestions-grid">${suggestions.map(([key, symbol, label, description]) => `
         <button class="suggestion ${draft.selected === key ? "suggestion-selected" : ""}" type="button" data-act="template" data-template="${key}">
-          <span class="scene-icon scene-${key}">${icon(key)}</span>
+          <span class="scene-icon scene-${symbol}">${icon(symbol)}</span>
           <span class="suggestion-copy"><strong>${label}</strong><small>${description}</small></span>
           <span class="suggestion-arrow">${icon("diagonal")}</span>
         </button>`).join("")}</div>
