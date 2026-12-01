@@ -8,12 +8,20 @@
 
 ## 功能截图
 
-首页展示截图当日的公开市场话题，其余截图使用演示数据。点击图片可查看原尺寸。
+市场话题和建仓报价取自截图时的 Polymarket，持仓、钱包及任务数据用于演示。点击图片可查看原尺寸。
 
 | 首页与任务概览 | 任务问答与情报收件箱 |
 | --- | --- |
 | [![首页的自然语言输入入口和场景示例](docs/screenshots/zh-home.webp)](docs/screenshots/zh-home.webp) | [![任务 Chat 展示已保存的记忆和证据引用](docs/screenshots/zh-chat.webp)](docs/screenshots/zh-chat.webp) |
 | [![任务概览展示证据增量、检查趋势和来源分布](docs/screenshots/zh-dashboard.webp)](docs/screenshots/zh-dashboard.webp) | [![今日情报收件箱突出优先进展和信源状态](docs/screenshots/zh-inbox.webp)](docs/screenshots/zh-inbox.webp) |
+
+### 预测市场
+
+在首页选择合约和方向，填入模拟点数与判断理由。「我的预测」展示入场价、现价和估算盈亏，并可打开相关新闻与证据。输入 Polymarket 公开持仓地址即可同步钱包，无需签名。
+
+| 从首页模拟建仓 | 我的预测 | 只读钱包 |
+| --- | --- | --- |
+| [![从首页模拟建仓](docs/screenshots/zh-paper.webp)](docs/screenshots/zh-paper.webp) | [![我的预测](docs/screenshots/zh-predictions.webp)](docs/screenshots/zh-predictions.webp) | [![只读钱包](docs/screenshots/zh-wallet.webp)](docs/screenshots/zh-wallet.webp) |
 
 ## 本地运行
 

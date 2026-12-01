@@ -8,12 +8,20 @@ Liushanmen is a local-first intelligence workspace. Give it a topic to follow an
 
 ## Screenshots
 
-Home shows public market topics at capture time. The other screenshots use sample data. Select any image to open it at full size.
+Market topics and entry quotes come from Polymarket at capture time. Holdings, wallets, and monitoring tasks use demo data. Select any image to open it at full size.
 
 | Home and task overview | Task chat and intelligence inbox |
 | --- | --- |
 | [![Home screen with a natural-language input and example scenarios](docs/screenshots/en-home.webp)](docs/screenshots/en-home.webp) | [![Task chat with saved memory and evidence citations](docs/screenshots/en-chat.webp)](docs/screenshots/en-chat.webp) |
 | [![Task overview with evidence activity, check trends, and source distribution](docs/screenshots/en-dashboard.webp)](docs/screenshots/en-dashboard.webp) | [![Daily intelligence inbox with priority developments and source status](docs/screenshots/en-inbox.webp)](docs/screenshots/en-inbox.webp) |
+
+### Prediction markets
+
+Choose a contract and outcome on the home page, then enter paper points and a rationale. My predictions shows entry and current prices, estimated P&L, and links to related evidence. Sync wallet holdings with a public Polymarket address. No signature is required.
+
+| Open a paper position | My predictions | Read-only wallet |
+| --- | --- | --- |
+| [![Open a paper position](docs/screenshots/en-paper.webp)](docs/screenshots/en-paper.webp) | [![My predictions](docs/screenshots/en-predictions.webp)](docs/screenshots/en-predictions.webp) | [![Read-only wallet](docs/screenshots/en-wallet.webp)](docs/screenshots/en-wallet.webp) |
 
 ## Run locally
 
