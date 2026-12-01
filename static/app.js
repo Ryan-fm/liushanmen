@@ -158,7 +158,7 @@ function parseRoute() {
     return { name: "task", id: parts[1], tab, extra: parts[3] || "" };
   }
   if (parts[0] === "knowledge") return {name: "knowledge", passage: /^\d+$/.test(parts[1]) ? parts[1] : ""};
-  return { name: ["events", "inbox", "assistant"].includes(parts[0]) ? parts[0] : "overview" };
+  return { name: ["events", "inbox", "assistant", "predictions"].includes(parts[0]) ? parts[0] : "overview" };
 }
 
 function showLayout(route) {
@@ -221,7 +221,10 @@ async function refresh({ focus = false, editedRules = null } = {}) {
       scrollChatToLatest();
     } else if (route.name === "overview") renderOverview();
     else if (route.name === "inbox") renderInbox(inbox, delivery, userTasks);
-    else if (route.name === "events") renderEvents(events);
+    else if (route.name === "predictions") {
+      const portfolio = await api("/api/predictions");
+      if (sequence === state.sequence) page.innerHTML = predictionList(portfolio);
+    } else if (route.name === "events") renderEvents(events);
     else renderTask(task, route, { evidence, editedRules, insights, chat, dashboard });
     if (route.tab === "chat" || route.name === "assistant") watchChatMessages(page.querySelector(".task-chat"));
     if (route.name === "overview" && focusComposerOnLoad) {
@@ -256,7 +259,7 @@ function nav(tasks, route, taskTitle) {
     </div>` : "").join("");
   document.querySelector("#crumb").textContent = route.name === "task"
     ? (taskTitle || t("监测任务"))
-    : t({ knowledge: "知识库", inbox: "今日情报", events: "事件中心", assistant: "全局助手" }[route.name] || "Agent 工作台");
+    : t({ predictions: "我的预测", knowledge: "知识库", inbox: "今日情报", events: "事件中心", assistant: "全局助手" }[route.name] || "Agent 工作台");
 }
 
 function locationLabel(row) {
@@ -387,7 +390,8 @@ function mountMarketTopics(panel) {
       <p class="meta">${group === "popular" ? `${t("24 小时成交额")} <strong>${volume.format(item.volume)}</strong>
         <meter min="0" max="${peak}" value="${item.volume}" aria-label="${t("24 小时成交额")}"></meter>` :
         t("上线时间") + " · " + stamp(item.created_at)}</p></div>
-      ${button(icon("search") + `<span>${t("查相关新闻")}</span>`, "market-news", false, `aria-label="${escape(t("查相关新闻") + " · " + item.title)}" data-market="${escape(item.slug)}" data-title="${escape(item.title)}"`)}
+      <div class="row">${button(t("模拟建仓"), "prediction-open", false, `data-market="${escape(item.slug)}"`)}
+      ${button(icon("search") + `<span>${t("查相关新闻")}</span>`, "market-news", false, `aria-label="${escape(t("查相关新闻") + " · " + item.title)}" data-market="${escape(item.slug)}" data-title="${escape(item.title)}"`)}</div>
       </article>`).join("") : `<p class="meta">${t(feed?.failed_at ? "话题读取失败，等待自动重试。" :
         feed?.updated_at ? "暂无可展示的开放话题。" : "正在读取市场话题…")}</p>`;
   }
@@ -788,6 +792,53 @@ async function requestPlan(form, marketTopic, team = false, documentScope = "") 
   }
 }
 
+const predictionNumber = value => new Intl.NumberFormat(language(), {maximumFractionDigits: 2}).format(value);
+const predictionPrice = value => predictionNumber(value * 100) + "%";
+const predictionStatus = state => t(({open:"跟踪中",settled:"已结算",inactive:"已离开钱包持仓",move:"行情变动"})[state] || state);
+
+async function openPrediction(slug) {
+  viewDialog(t("模拟建仓"), '<div class="card" data-quote-loading>' + t("正在读取市场报价…") + '</div>');
+  const marker = dialog.querySelector("[data-quote-loading]");
+  try {
+    const {choices} = await api("/api/predictions/quotes/" + encodeURIComponent(slug));
+    if (!marker.isConnected || !dialog.open) return;
+    if (!choices.length) { marker.textContent = t("当前没有有效报价，可稍后重试。"); return; }
+    viewDialog(t("模拟建仓"), `<form class="card prediction-form" data-form="prediction-open">
+      <label>${t("合约与方向")}<select name="quote">${choices.map(q => `<option value="${escape(q.id)}">${escape(q.title)} · ${escape(q.outcome)} · ${predictionPrice(q.price)}</option>`).join("")}</select></label>
+      <p class="meta" data-quote-time></p><details><summary>${t("结算规则")}</summary><p data-rules></p></details>
+      <label>${t("模拟点数")}<input name="points" type="number" step="1" min="1" value="100" required></label>
+      <label>${t("判断理由")}<textarea name="note" maxlength="1000"></textarea></label>
+      <p class="meta">${t("建仓后自动跟踪行情和相关新闻。")}</p><p class="form-error" role="alert"></p>
+      <button type="submit" class="button primary">${t("确认模拟建仓")}</button></form>`);
+    const select = dialog.querySelector("select");
+    const update = () => {
+      const q = choices[select.selectedIndex];
+      dialog.querySelector("[data-rules]").textContent = q.rules || "—";
+      dialog.querySelector("[data-quote-time]").textContent = t("报价时间") + " · " + stamp(q.updated);
+    };
+    select.addEventListener("change", update);
+    update();
+  } catch (error) { if (marker.isConnected) marker.textContent = error.message; }
+}
+
+function predictionList(data) {
+  const walletForm = `<form class="card prediction-form" data-form="prediction-wallet"><h2>${t("只读钱包")}</h2>
+    <label>${t("Polymarket 公开持仓地址")}<input name="address" pattern="0x[0-9a-fA-F]{40}" required placeholder="0x…"></label>
+    <p class="meta">${t("按公开地址同步持仓，无需签名。")}</p><p class="form-error" role="alert"></p>
+    <button type="submit" class="button">${t("同步钱包")}</button>
+    ${data.wallets.map(w=>`<p class="meta prediction-address">${escape(w.address)} · ${escape(w.error || stamp(w.checked))} ${button(t("断开同步"),"prediction-disconnect",false,`data-address="${escape(w.address)}"`)}</p>`).join("")}</form>`;
+  const position = r => `<article class="card prediction-position"><div class="row spread"><strong>${escape(r.title)}</strong>${pill(predictionStatus(r.status))}</div>
+    <p>${escape(r.outcome)} · ${t("份额")} ${predictionNumber(r.shares)} · ${t("入场")} ${predictionPrice(r.entry)} → ${t("现价")} ${predictionPrice(r.mark)}</p>
+    <p>${t("估算盈亏")} <strong>${predictionNumber(r.shares*(r.mark-r.entry))} ${r.wallet ? "USDC" : t("模拟点")}</strong></p>
+    ${r.note ? `<p>${escape(r.note)}</p>` : ""}<p class="meta">${t("报价时间")} · ${stamp(r.checked)} ${r.wallet ? " · " + escape(r.wallet.slice(0,8)+"…"+r.wallet.slice(-4)) : ""}</p>
+    <div class="row">${r.task ? `<a href="${hrefFor(r.task)}">${t("相关新闻与证据")}</a>` : ""}<a href="https://polymarket.com/event/${encodeURIComponent(r.slug)}" target="_blank" rel="noopener noreferrer">Polymarket ↗</a></div></article>`;
+  const holdings = wallet => data.positions.filter(r=>Boolean(r.wallet)===wallet).map(position).join("") || empty(t(wallet ? "暂无钱包持仓。" : "暂无模拟持仓。"));
+  return `<div class="page-title"><h1>${t("我的预测")}</h1><a class="button" href="#home">${t("浏览预测市场")}</a></div>
+    <div class="card"><span class="meta">${t("可用模拟点")}</span><h2>${predictionNumber(data.points)}</h2></div>
+    ${section(t("模拟持仓"),holdings(false))}${walletForm}${section(t("钱包持仓"),holdings(true))}
+    ${section(t("持仓提醒"), `<p class="meta">${t("行情每五分钟检查，变动累计达 10 个百分点或状态变化时提醒。")}</p><a href="#inbox">${t("今日情报")}</a>` + (data.alerts.map(a=>`<p class="card">${escape(a.title)} · ${predictionStatus(a.kind)} · ${predictionPrice(a.previous)} → ${predictionPrice(a.price)} · ${stamp(a.created)}</p>`).join("") || empty(t("暂无持仓提醒。"))))}`;
+}
+
 function renderInbox(inbox, delivery, tasks) {
   const priority = inbox.stories.filter(story => story.priority || story.focus.length).length;
   const failed = inbox.failures.filter(source => !source.recovered_at).length;
@@ -806,6 +857,8 @@ function renderInbox(inbox, delivery, tasks) {
     ${metric("signal", t("优先查看"), priority, priority ? "metric-priority" : "")}
     ${metric("news", t("来源待检查"), failed, failed ? "metric-alert" : "")}
   </div>
+  ${inbox.prediction_alerts?.length ? section(t("持仓提醒"), inbox.prediction_alerts.map(a =>
+    `<a class="card prediction-position" href="#predictions"><strong>${escape(a.title)}</strong><span>${predictionStatus(a.kind)} · ${predictionPrice(a.previous)} → ${predictionPrice(a.price)} · ${stamp(a.created)}</span></a>`).join("")) : ""}
   <div class="inbox-layout">
     <section class="inbox-stories"><div class="section-heading"><h2>${t("今日进展")}</h2>
       <span class="meta">${t("{count} 个关注任务", {count: inbox.task_count})}</span></div>
@@ -1780,6 +1833,17 @@ function readRecords(content) {
 }
 
 async function submitForm(form) {
+  if (form.dataset.form === "prediction-open") {
+    await api("/api/predictions/open", {quote: form.elements.quote.value, points: Number(form.elements.points.value), note: form.elements.note.value});
+    dialog.close();
+    location.hash = "predictions";
+    return;
+  }
+  if (form.dataset.form === "prediction-wallet") {
+    await api("/api/predictions/wallet", {address: form.elements.address.value.trim()});
+    await refresh();
+    return;
+  }
   const action = form.dataset.form;
   const data = new FormData(form);
   const task = state.task;
@@ -2065,6 +2129,13 @@ document.addEventListener("click", async event => {
     heading?.focus({ preventScroll: true });
     heading?.scrollIntoView({ block: "start" });
   }
+  if (action === "prediction-disconnect") {
+    element.disabled = true;
+    try { await api("/api/predictions/disconnect", {address: element.dataset.address}); await refresh(); }
+    catch (error) { toast(error.message); element.disabled = false; }
+    return;
+  }
+  if (action === "prediction-open") return openPrediction(element.dataset.market);
   if (action === "market-news") {
     const composer = page.querySelector(".home-content form");
     if (!composer) return;

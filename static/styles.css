@@ -972,3 +972,11 @@ summary { cursor: pointer; color: var(--accent); font-size: .88rem; font-weight:
 .knowledge-item { padding:10px 0; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
 .knowledge-reader { margin-top:12px; }
 .knowledge-reader pre { white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; line-height:1.75; border-left:3px solid var(--accent-line); padding:12px; }
+
+.prediction-form { display:grid; gap:12px; margin-block:16px; }
+.prediction-form label { display:grid; gap:6px; }
+.prediction-form select, .prediction-form input, .prediction-form textarea { width:100%; min-width:0; }
+.prediction-position { display:grid; gap:8px; margin-block:10px; }
+.prediction-position p, .prediction-form p { margin:0; }
+.prediction-address { overflow-wrap:anywhere; }
+@media(max-width:650px) { .market-card { grid-template-columns:1fr; } }

@@ -21,6 +21,7 @@ from intel.i18n import copy, error_text, locale
 from intel.inbox import build_inbox
 from intel.memory import draft_from_memory
 from intel.knowledge import Knowledge
+from intel.predictions import Predictions
 from intel.market_topics import MarketTopics
 from intel.reminder_tools import PriceWatcher
 from intel.news_team import NewsTeam
@@ -92,6 +93,7 @@ class Application:
         self.delivery = Delivery(database, configured_feeds)
         self.knowledge = Knowledge(database)
         self.markets = MarketTopics(database)
+        self.predictions = Predictions(database)
         self.chat_model_lookup = chat_model_lookup
 
     def discover(self, body, *, on_progress=None, lang="zh-CN"):
@@ -137,6 +139,16 @@ class Application:
                 return assistant.converse(db, question, lang, self.chat_model_lookup)
         if method == "GET" and path == ["market-topics"]:
             return self.markets.visible()
+        if method == "GET" and path == ["predictions"]:
+            return self.predictions.snapshot()
+        if method == "GET" and len(path) == 3 and path[:2] == ["predictions", "quotes"]:
+            return self.predictions.quotes(path[2])
+        if method == "POST" and path == ["predictions", "open"]:
+            return self.predictions.open(body, lang)
+        if method == "POST" and path == ["predictions", "disconnect"]:
+            return self.predictions.disconnect(string(body.get("address"), "Address", 42, True))
+        if method == "POST" and path == ["predictions", "wallet"]:
+            return self.predictions.wallet(body.get("address"), lang)
         if path == ["memory"]:
             if method == "GET":
                 return {"notes": db.workspace_memories()}
@@ -149,7 +161,7 @@ class Application:
                 db.remove_workspace_memory(path[1])
                 return {"removed": True}
         if method == "GET" and path == ["inbox"]:
-            return build_inbox(db, self.feeds, lang)
+            return {**build_inbox(db, self.feeds, lang), "prediction_alerts": self.predictions.today_alerts()}
         if path == ["delivery"]:
             if method == "GET":
                 return self.delivery.status()
@@ -469,6 +481,7 @@ def main():
         worker.start()
         Thread(target=run_delivery, args=(application, stop), daemon=True).start()
         Thread(target=PriceWatcher(db).run, args=(stop,), daemon=True).start()
+        Thread(target=application.predictions.run, args=(stop,), daemon=True).start()
         Thread(target=application.markets.run, args=(stop,), daemon=True).start()
         print(f"六扇门  http://127.0.0.1:{server.server_port}", flush=True)
         try:
