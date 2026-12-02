@@ -54,15 +54,7 @@ p { line-height: 1.7; }
 .brand:hover, .sidebar a:hover { text-decoration: none; }
 .brand strong { display: block; line-height: 1.1; font-size: 1.23rem; letter-spacing: .055em; }
 .brand small { display: block; color: #b6c4dc; margin-top: 5px; font-size: .72rem; letter-spacing: .055em; }
-.mark {
-  --mark-size: 38px; width: var(--mark-size); height: var(--mark-size); display: grid; flex: none;
-  grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(2, 1fr);
-  gap: 2.5px; padding: 8px; border-radius: 11px; border: 1px solid #c5d7ff79;
-  background: linear-gradient(150deg, #338e89, #286564 64%, #204953);
-  box-shadow: inset 0 1px 1px #ffffff4a, 0 4px 10px #10193555;
-}
-.mark i { display: block; background: #f0fcfc; border-radius: 1px; }
-.mark i:nth-child(2), .mark i:nth-child(5) { opacity: .63; }
+.brand-icon { width:var(--mark-size,38px); height:var(--mark-size,38px); display:block; }
 .button {
   min-height: 41px; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   padding: 7px 14px; font-size: .875rem; font-weight: 635; color: var(--text);
@@ -139,7 +131,7 @@ p { line-height: 1.7; }
   border-bottom: 1px solid #2a383e; background: var(--surface);
 }
 .home-topbar .brand { margin: 0; color: var(--text); }
-.home-topbar .mark { --mark-size: 35px; padding: 7px; background: linear-gradient(135deg,#338e89,#204953); }
+.home-topbar .brand-icon { --mark-size: 35px; }
 .home-actions { display: flex; align-items: center; gap: 10px; }
 .home-market-link { border: 0; background: transparent; color: var(--muted); font-weight: 640; font-size: .86rem; padding: 8px; }
 .home-market-link:hover { text-decoration: underline; }
@@ -249,7 +241,7 @@ p { line-height: 1.7; }
   border: 1px solid var(--line); background: var(--accent-soft); border-radius: 17px;
   box-shadow: inset 0 1px 0 #ffffff12;
 }
-.agent-emblem .mark { --mark-size: 42px; gap: 3px; padding: 9px; }
+.agent-emblem .brand-icon { --mark-size: 42px; }
 .agent-signal { position: absolute; z-index: -1; pointer-events: none; width: 330px; height: 222px; right: 0; bottom: -20px; }
 .signal-grid { position: absolute; inset: 0; background: radial-gradient(circle, #8fbcbb7c .7px, transparent 1px) 0 0 / 15px 15px; mask-image: radial-gradient(ellipse, #000 7%, transparent 72%); }
 .signal-rings, .signal-sweep { position: absolute; width: 216px; aspect-ratio: 1; left: 63px; top: 4px; border-radius: 50%; }
@@ -334,7 +326,7 @@ kbd { border: 1px solid var(--line); background: var(--surface-raised); border-r
   white-space: pre-wrap; overflow-wrap: anywhere; font-size: .92rem;
 }
 .agent-turn { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 13px; }
-.agent-avatar .mark { --mark-size: 36px; }
+.agent-avatar .brand-icon { --mark-size: 36px; }
 .agent-reply { padding-top: 2px; }
 .agent-name { font-weight: 700; font-size: .79rem; color: var(--accent); margin: 0 0 11px; }
 .reply-title { font-size: clamp(1.48rem, 3vw, 2rem); letter-spacing: -.035em; }
@@ -914,7 +906,7 @@ summary { cursor: pointer; color: var(--accent); font-size: .88rem; font-weight:
   .home-route .home-topbar { flex-wrap: wrap; column-gap: 9px; padding-inline: 13px; }
   .home-topbar .brand { gap: 7px; }
   .home-topbar .brand strong { font-size: .94rem; letter-spacing: .015em; }
-  .home-topbar .mark { --mark-size: 29px; padding: 6px; }
+  .home-topbar .brand-icon { --mark-size: 29px; }
   .home-workbench-link { padding-inline: 8px; font-size: .76rem; }
   .home-workbench-link .nav-icon { width: 13px; height: 13px; }
   .home-actions { gap: 5px; }
@@ -939,7 +931,7 @@ summary { cursor: pointer; color: var(--accent); font-size: .88rem; font-weight:
   .agent-intro h1 { margin-top: 17px; }
   .agent-intro p { font-size: .87rem; }
   .agent-emblem { width: 49px; height: 49px; border-radius: 13px; }
-  .agent-emblem .mark { --mark-size: 35px; gap: 2px; padding: 7px; border-radius: 9px; }
+  .agent-emblem .brand-icon { --mark-size: 35px; }
   .agent-signal { transform: scale(.59); right: -9px; bottom: 31px; opacity: .43; }
   .composer { padding: 9px 9px 10px; border-radius: 14px; }
   .composer textarea { font-size: 1rem; min-height: 90px; }
@@ -954,7 +946,7 @@ summary { cursor: pointer; color: var(--accent); font-size: .88rem; font-weight:
   .agent-workspace.has-conversation { padding-top: 22px; }
   .agent-turn { grid-template-columns: minmax(0, 1fr); position: relative; }
   .agent-avatar { position: absolute; left: 0; top: -2px; }
-  .agent-avatar .mark { --mark-size: 23px; padding: 5px; gap: 2px; border-radius: 6px; }
+  .agent-avatar .brand-icon { --mark-size: 23px; }
   .agent-name { margin: 0 0 11px 31px; }
   .form-grid, .plan-facts { grid-template-columns: 1fr; }
   .card { padding: 14px; }

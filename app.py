@@ -36,7 +36,7 @@ STATIC = ROOT / "static"
 MAX_PAYLOAD = 8 * 1024 * 1024
 DISCOVERY_STREAM = "application/x-ndjson"
 STATIC_ASSETS = {"/": "index.html", "/app.js": "app.js", "/i18n.js": "i18n.js",
-                 "/styles.css": "styles.css", "/icon.png": "icon.png"}
+                 "/styles.css": "styles.css", "/icon.svg": "icon.svg", "/icon.png": "icon.png"}
 STATUSES = {"open", "investigating", "resolved"}
 LOGGER = logging.getLogger("liushanmen")
 

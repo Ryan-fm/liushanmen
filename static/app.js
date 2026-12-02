@@ -465,7 +465,7 @@ function composerSuggestions(draft) {
 }
 
 function mark() {
-  return '<span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>';
+  return '<img class="brand-icon" src="/icon.svg" alt="">';
 }
 
 function renderAgentReply(agent) {
