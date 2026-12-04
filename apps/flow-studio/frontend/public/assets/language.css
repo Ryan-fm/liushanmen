@@ -1,7 +1,0 @@
-header .language{flex:none;margin:0;padding:5px 9px;background:transparent;color:#d8cbe7;border:1px solid #64576c;border-radius:7px;font:12px/1.5 system-ui;cursor:pointer}
-html[lang=en] .hero h1{letter-spacing:-.055em}html[lang=en] .doors a{gap:10px}
-@media(max-width:650px){header{gap:8px!important}header nav{gap:9px!important}header .crumb{display:none}header .brand,header .handle{flex-shrink:1}html[lang=en] .hero h1{font-size:clamp(34px,9vw,56px)}html[lang=en] header .brand span{display:none}html[lang=en] #kpis strong{font-size:26px}}
-
-header select.language{max-width:90px;background:#211e2b;color:#eee} header select.language option{background:#211e2b;color:#eee}
-#authForm label,#authForm input{display:block;width:100%;margin:8px 0}#authForm [hidden]{display:none}#authForm button{background:#cfbaff;color:#211829}#error{color:#e5b392}.identity{display:flex;gap:8px;align-items:center;font-size:12px}.identity button,.identity a{padding:4px 7px;text-decoration:none}.identity span{font:inherit}
-@media(max-width:720px){header{flex-wrap:wrap;height:auto;min-height:60px;padding-block:6px}.identity span{display:none}}

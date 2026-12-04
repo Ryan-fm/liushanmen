@@ -6,8 +6,6 @@ Liushanmen is a local-first intelligence workspace. Give it a topic to follow an
 
 **Cross-border seller example.** An Irish CCPC recall identifies model PZ-473 and batch 20250501-1. Compare both fields with a stock list and request missing batch details from the supplier. Import the [worked example](examples/toy-recall.md) into Knowledge base, search for the model and open its passage. The inventory rows are fictional. [Original CCPC notice](https://www.ccpc.ie/consumer-advice/product-safety/product-safety-notifications/details/david-fun-max-limited-t-a-hugmie-recalls-pinvi-cute-kawaii-food-squishies)
 
-The repository also includes [Flow Studio](apps/flow-studio/README.md), a standalone LangGraph workspace for planning, reviewing and monitoring X posts.
-
 ## Screenshots
 
 Market topics and entry quotes come from Polymarket at capture time. Holdings, wallets, and monitoring tasks use demo data. Select any image to open it at full size.
