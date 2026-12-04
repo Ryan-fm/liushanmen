@@ -1,0 +1,9 @@
+{
+  "dependencies": [
+    "."
+  ],
+  "graphs": {
+    "editorial": "./editorial.py:graph",
+    "operations": "./operations.py:graph"
+  }
+}

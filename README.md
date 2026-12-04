@@ -6,6 +6,8 @@
 
 **跨境卖家示例。** 爱尔兰 CCPC 公告列出了玩具型号 PZ-473 和批次 20250501-1。给采购的任务是把公告与在售清单逐项对照。型号、批次均相符的优先复核，缺少批次的请供应商补资料。可在知识库导入[可复现的案例笔记](examples/toy-recall.md)，搜索型号并打开引用段落。示例库存由我们虚构，公告可在 [CCPC 原文](https://www.ccpc.ie/consumer-advice/product-safety/product-safety-notifications/details/david-fun-max-limited-t-a-hugmie-recalls-pinvi-cute-kawaii-food-squishies) 核对。
 
+另附独立的 X 账号运营应用 [Flow Studio · 你的推特指挥官](apps/flow-studio/README.md)，用 LangGraph 编排排期、审稿和帖后监测。[项目介绍](docs/flow-studio.md)
+
 ## 功能截图
 
 市场话题和建仓报价取自截图时的 Polymarket，持仓、钱包及任务数据用于演示。点击图片可查看原尺寸。
